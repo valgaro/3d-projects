@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="pillowfort:mobile-ready" content="landscape">
+  <title>Bariloche Outbreak</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="https://www.gstatic.com/pillowfort/touch-gamepad/v1.js" crossorigin="anonymous"></script>
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.186.1/examples/jsm/",
+      "@dimforge/rapier3d-compat": "https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.21.0/dist/rapier.mjs"
+    }
+  }
+  </script>
+</head>
+<body>
+  <div id="game-root">
+    <canvas id="game-canvas"></canvas>
+    <div id="vignette-overlay" aria-hidden="true"></div>
+    <div id="door-fade" aria-hidden="true"></div>
+
+    <!-- Title Screen Overlay (PS2-era survival horror menu over live 3D Reception Lobby) -->
+    <section id="title-screen" class="overlay-screen title-ps2 active" role="dialog" aria-label="Bariloche Outbreak">
+      <div class="title-crt-scanlines" aria-hidden="true"></div>
+      <div class="title-film-grain" aria-hidden="true"></div>
+      <div class="title-blood-haze" aria-hidden="true"></div>
+
+      <div class="title-ps2-frame">
+        <div class="title-tape-bar" aria-hidden="true">
+          <span class="tape-rec"><span class="tape-dot"></span>REC</span>
+          <span class="tape-meta">15 JUL · 03:50 · -11°C · CAM-01 LOBBY</span>
+        </div>
+
+        <div class="title-panel">
+          <div class="title-eyebrow">GENDARMERÍA NACIONAL · EXPEDIENTE #04-BRC</div>
+          <div class="title-logo-lockup">
+            <div class="title-mountain-crest" aria-hidden="true">
+              <img class="title-mountain-img" src="assets/ui/cerro_catedral_crest.png" alt="" decoding="async">
+            </div>
+            <h1 class="game-title" data-text="BARILOCHE OUTBREAK">
+              <span class="title-line-top">BARILOCHE</span>
+              <span class="title-line-bottom">OUTBREAK</span>
+            </h1>
+          </div>
+          <div class="title-rule" aria-hidden="true"></div>
+          <p class="title-subtitle">
+            Una tormenta de nieve aisló el <strong>Hotel Nahuel Huapi</strong>. Encontrá la <strong>Llave Maestra del Patio</strong> y salí con vida de la recepción.
+          </p>
+          <nav class="title-actions" aria-label="Menú principal">
+            <button id="btn-start" class="ps2-menu-item ps2-menu-primary" data-gate="loading" disabled>CARGANDO HOTEL...</button>
+            <button id="btn-continue" class="ps2-menu-item hidden">CONTINUAR PUNTO DE CONTROL</button>
+            <button id="btn-title-lang" class="ps2-menu-item ps2-menu-subtle" title="Cambiar Idioma / Toggle Language">IDIOMA: ESPAÑOL (ARG)</button>
+          </nav>
+        </div>
+
+        <div class="title-controls-hint" id="title-controls-hint">
+          <span>W/S Moverse</span> · <span>A/D Girar</span> · <span>Shift Correr</span> · <span>Clic Der. / J Apuntar</span> · <span>Clic Izq. / Espacio Disparar</span> · <span>R Recargar</span> · <span>Q Empujar</span> · <span>E Interactuar</span> · <span>Tab / I Maletín</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- In-Game HUD -->
+    <div id="hud" class="hud hidden" aria-live="polite">
+      <!-- Top Bar -->
+      <div class="hud-top">
+        <div class="hud-location-block">
+          <div id="hud-room-name" class="room-name">Hotel Nahuel Huapi — Grand Reception</div>
+          <div id="hud-objective" class="objective-line">Objective: Search the hotel for the Courtyard Master Key</div>
+        </div>
+
+        <div class="hud-top-actions">
+          <button id="btn-hud-inventory" class="hud-icon-btn" title="Attaché Case &amp; Files (Tab / I)">CASE [TAB]</button>
+          <button id="btn-hud-pause" class="hud-icon-btn" title="Menu / Controls (Esc)">MENU [ESC]</button>
+          <button id="btn-hud-lang" class="hud-icon-btn" title="Switch Language / Cambiar Idioma">EN</button>
+          <button id="btn-hud-mute" class="hud-icon-btn" title="Toggle Audio">SFX ON</button>
+        </div>
+      </div>
+
+      <!-- Subtle Right-Side Feed: Checkpoint, Alerts & Investigator Commentary -->
+      <div class="hud-side-feed">
+        <div id="checkpoint-toast" class="checkpoint-toast" aria-hidden="true">
+          <span class="checkpoint-dot"></span>
+          <span id="checkpoint-toast-text">CHECKPOINT SAVED</span>
+        </div>
+        <div id="status-banner" class="status-banner hidden"></div>
+        <div id="protagonist-subtitle" class="protagonist-subtitle hidden" role="status">
+          <span class="subtitle-speaker">GENDARME</span>
+          <span id="protagonist-subtitle-text" class="subtitle-text"></span>
+        </div>
+      </div>
+
+      <!-- Compact 3D-Projected Floating Interact Badge -->
+      <button id="interact-prompt" class="interact-prompt hidden" type="button" aria-label="Interact">
+        <span class="key-badge" id="interact-key-badge">E</span>
+        <span id="interact-prompt-text" class="interact-mini-label"></span>
+      </button>
+
+      <!-- Emergency Grab Prompt (only shown while grabbed by an infected attacker) -->
+      <div class="hud-center-prompts">
+        <div id="grab-prompt" class="grab-prompt hidden">
+          <div id="grab-prompt-title" class="grab-title">GRABBED!</div>
+          <div id="grab-prompt-action" class="grab-action">PRESS [Q] OR [SPACE] TO BREAK FREE</div>
+          <div class="grab-bar-track"><div id="grab-bar-fill" class="grab-bar-fill"></div></div>
+        </div>
+      </div>
+
+      <!-- Bottom HUD: ECG Monitor & Weapon Telemetry -->
+      <div class="hud-bottom">
+        <div class="ecg-card" id="hud-ecg-card">
+          <canvas id="hud-ecg-canvas" width="150" height="44"></canvas>
+          <div class="ecg-meta">
+            <span id="hud-ecg-status" class="ecg-status fine">FINE</span>
+            <span id="hud-hp-num" class="ecg-hp">100%</span>
+          </div>
+        </div>
+
+        <div class="weapon-card">
+          <div class="weapon-row">
+            <span class="weapon-name">9MM SERVICE PISTOL</span>
+            <span id="hud-ammo-status" class="ammo-status hidden">RELOAD [R]</span>
+          </div>
+          <div class="ammo-row">
+            <span id="hud-ammo-mag" class="ammo-mag">12</span>
+            <span class="ammo-sep">/</span>
+            <span id="hud-ammo-reserve" class="ammo-reserve">18</span>
+            <span id="hud-dagger-badge" class="dagger-badge hidden">DAGGER READY</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Attaché Case Grid Inventory & Case Files Overlay -->
+    <section id="inventory-modal" class="overlay-screen hidden" role="dialog" aria-label="Attaché Case Inventory">
+      <div class="inventory-shell">
+        <header class="inv-header">
+          <div>
+            <h2>ATTACHÉ CASE</h2>
+            <p class="inv-sub">Manage gear &amp; review collected outbreak diary pages</p>
+          </div>
+          <div class="inv-tabs" role="tablist" aria-label="Attaché Case Sections">
+            <button id="btn-inv-tab-gear" class="inv-tab-btn active" role="tab" aria-selected="true">GEAR (6×4)</button>
+            <button id="btn-inv-tab-files" class="inv-tab-btn" role="tab" aria-selected="false">DIARY FILES (0/6)</button>
+          </div>
+          <div class="inv-ecg-wrap">
+            <canvas id="inv-ecg-canvas" width="170" height="46"></canvas>
+            <span id="inv-ecg-status" class="ecg-status fine">CONDITION: FINE</span>
+          </div>
+          <button id="btn-inv-close" class="btn-secondary">CLOSE [TAB]</button>
+        </header>
+
+        <div id="inv-gear-panel" class="inv-body">
+          <div class="inv-grid-column">
+            <div id="inv-grid" class="inv-grid" aria-label="6 by 4 Inventory Grid"></div>
+            <div id="inv-mode-hint" class="inv-mode-hint">Select an item to inspect or rearrange.</div>
+          </div>
+
+          <aside class="inv-inspector">
+            <div id="inv-item-title" class="inv-item-title">No Item Selected</div>
+            <div id="inv-item-meta" class="inv-item-meta">Grid capacity: 6 × 4 slots</div>
+            <p id="inv-item-desc" class="inv-item-desc">
+              Click any item in your attaché case to equip, use, combine herbs or ammunition, or rearrange slots.
+            </p>
+            <div id="inv-actions" class="inv-actions">
+              <button id="btn-inv-use" class="btn-primary" disabled>USE / RELOAD</button>
+              <button id="btn-inv-combine" class="btn-secondary" disabled>COMBINE</button>
+              <button id="btn-inv-move" class="btn-secondary" disabled>MOVE</button>
+              <button id="btn-inv-rotate" class="btn-secondary" disabled>ROTATE</button>
+              <button id="btn-inv-discard" class="btn-danger" disabled>DISCARD</button>
+            </div>
+          </aside>
+        </div>
+
+        <div id="inv-files-panel" class="inv-files-body hidden">
+          <div id="inv-files-list" class="inv-files-list" aria-label="Collected Diary Pages"></div>
+          <article class="inv-file-reader">
+            <div id="inv-file-eyebrow" class="note-eyebrow">CASE FILES · BARILOCHE OUTBREAK</div>
+            <h3 id="inv-file-title" class="inv-file-title">No Diary Page Selected</h3>
+            <div id="inv-file-meta" class="inv-file-meta">Search hotel rooms for glowing pages and hotel logs.</div>
+            <div id="inv-file-content" class="inv-file-content"></div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Readable Diary Page Overlay (in-world pickup/read) -->
+    <section id="note-modal" class="overlay-screen hidden" role="dialog" aria-label="Diary Page">
+      <div class="note-card">
+        <div id="note-eyebrow" class="note-eyebrow">CASE FILE · PAGE 1 OF 6</div>
+        <h2 id="note-title" class="note-title">Front Desk Night Ledger</h2>
+        <div id="note-meta" class="note-meta">14 July · Grand Reception</div>
+        <div id="note-body" class="note-body"></div>
+        <div class="note-footer">
+          <span class="note-saved-hint">Filed in Attaché Case [Tab]</span>
+          <button id="btn-note-close" class="btn-primary">CLOSE [E / ESC]</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Pause & Settings Overlay -->
+    <section id="pause-modal" class="overlay-screen hidden" role="dialog" aria-label="Pause Menu">
+      <div class="modal-card">
+        <h2>INVESTIGATION PAUSED</h2>
+        <p class="settings-note">
+          W/S (Up/Down) move forward or back · A/D (Left/Right) rotate in place · Shift sprint · Right-Click / J aim · Left-Click / Space fire · R reload · Q shove / dagger counter · E interact · Tab / I attaché case &amp; diary files · Esc / P pause.
+        </p>
+        <div class="modal-actions">
+          <button id="btn-resume" class="btn-primary">RESUME</button>
+          <button id="btn-pause-lang" class="btn-secondary">LANGUAGE: ENGLISH (US)</button>
+          <button id="btn-pause-checkpoint" class="btn-secondary">LOAD LAST CHECKPOINT</button>
+          <button id="btn-pause-restart" class="btn-danger">RESTART FROM BEGINNING</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Game Over Overlay -->
+    <section id="gameover-modal" class="overlay-screen hidden" role="dialog" aria-label="Game Over">
+      <div class="modal-card danger-card">
+        <h2 class="gameover-title">YOU DIED</h2>
+        <p class="modal-copy">The outbreak claimed another soul inside Hotel Nahuel Huapi.</p>
+        <div class="modal-actions">
+          <button id="btn-retry-checkpoint" class="btn-primary">RETRY FROM CHECKPOINT</button>
+          <button id="btn-gameover-restart" class="btn-secondary">NEW INVESTIGATION</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Victory / Escape Overlay -->
+    <section id="victory-modal" class="overlay-screen hidden" role="dialog" aria-label="Escaped Hotel Nahuel Huapi">
+      <div class="modal-card victory-card">
+        <div class="title-eyebrow">BARILOCHE OUTBREAK · CASE CLEARED</div>
+        <h2 class="victory-title">ESCAPED HOTEL NAHUEL HUAPI</h2>
+        <p class="modal-copy" id="victory-summary">
+          You unlocked the Grand Reception doors of Hotel Nahuel Huapi and escaped into the Patagonian snowstorm.
+        </p>
+        <div class="victory-stats" id="victory-stats"></div>
+        <div class="modal-actions">
+          <button id="btn-victory-replay" class="btn-primary">PLAY AGAIN</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script type="module" src="dist/bundle.js"></script>
+</body>
+</html>

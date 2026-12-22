@@ -1,0 +1,21 @@
+{
+  "name": "valgaro-3d-projects",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "3D web projects monorepo: Interactive 3D Cartoon Avatar Viewer & Bariloche Outbreak survival horror prototype",
+  "scripts": {
+    "dev:avatar": "vite projects/avatar-viewer",
+    "build:avatar": "vite build projects/avatar-viewer --outDir ../../dist --emptyOutDir",
+    "build:game": "node -e \"import('node:fs').then(fs=>{fs.mkdirSync('dist/game/dist',{recursive:true});fs.cpSync('projects/bariloche-outbreak/index.html','dist/game/index.html');fs.cpSync('projects/bariloche-outbreak/styles.css','dist/game/styles.css');fs.cpSync('projects/bariloche-outbreak/assets','dist/game/assets',{recursive:true});})\" && esbuild projects/bariloche-outbreak/src/main.ts --bundle --format=esm --target=es2022 --external:three --external:three/addons/* --external:@dimforge/rapier3d-compat --outfile=dist/game/dist/bundle.js",
+    "build": "npm run build:avatar && npm run build:game",
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "three": "^0.174.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "vite": "^6.2.0"
+  }
+}

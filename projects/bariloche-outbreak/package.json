@@ -1,0 +1,14 @@
+{
+  "name": "bariloche-outbreak",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Bariloche Outbreak — 3D survival horror prototype set in Hotel Nahuel Huapi with rigged Gendarme Nacional & Bariloche zombie models",
+  "scripts": {
+    "build": "esbuild src/main.ts --bundle --format=esm --target=es2022 --external:three --external:three/addons/* --external:@dimforge/rapier3d-compat --outfile=dist/bundle.js",
+    "dev": "npx serve ."
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0"
+  }
+}

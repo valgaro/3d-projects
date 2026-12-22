@@ -1,0 +1,8 @@
+node_modules/
+dist/
+projects/*/dist/
+projects/*/node_modules/
+.env
+.env.*
+.DS_Store
+*.log

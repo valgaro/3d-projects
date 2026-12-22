@@ -1,0 +1,18 @@
+{
+  "name": "avatar-viewer",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Interactive 3D cartoon avatar viewer with Three.js, Quaternius UBC/UAL skeletal animations, and Pillowfort reference pack",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "three": "^0.174.0"
+  },
+  "devDependencies": {
+    "vite": "^6.2.0"
+  }
+}

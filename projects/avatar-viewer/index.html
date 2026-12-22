@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="es" data-bg="studio">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<title>Valgaro 3D Playground</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23ef4444'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-size='16' font-family='sans-serif' font-weight='bold' fill='white'%3E3D%3C/text%3E%3C/svg%3E" />
+<style>
+  :root {
+    --bg: #0c1017;
+    --surface: rgba(16, 21, 30, 0.88);
+    --surface-glass: rgba(16, 21, 30, 0.78);
+    --surface-pill: rgba(255, 255, 255, 0.08);
+    --border: rgba(240, 246, 252, 0.14);
+    --text: #f0f6fc;
+    --muted: #9aa4b2;
+    --accent: #ef4444;
+    --accent-fg: #ffffff;
+    --stage-bg: radial-gradient(circle at 50% 36%, #1d2738, #090c13);
+  }
+  html.light {
+    --bg: #eef2f7;
+    --surface: rgba(255, 255, 255, 0.92);
+    --surface-glass: rgba(255, 255, 255, 0.86);
+    --surface-pill: rgba(15, 23, 42, 0.06);
+    --border: rgba(15, 23, 42, 0.13);
+    --text: #0f172a;
+    --muted: #475569;
+    --accent: #dc2626;
+    --accent-fg: #ffffff;
+    --stage-bg: radial-gradient(circle at 50% 36%, #e2ebf7, #f8fafc);
+  }
+  html[data-bg="snow"] {
+    --stage-bg: linear-gradient(180deg, #0f213a 0%, #264870 55%, #a8c7e4 100%);
+  }
+  html[data-bg="jungle"] {
+    --stage-bg: linear-gradient(180deg, #081c13 0%, #123c26 52%, #245735 100%);
+  }
+  html[data-bg="futuristic"] {
+    --stage-bg: radial-gradient(circle at 50% 28%, #26124d 0%, #100926 55%, #050611 100%);
+  }
+
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+    font-size: 14px;
+    line-height: 1.35;
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+  }
+  .app {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100vh;
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    background: var(--stage-bg);
+    transition: background 0.35s ease;
+  }
+  .stage {
+    position: relative;
+    flex: 1 1 0;
+    min-height: 0;
+    width: 100%;
+    overflow: hidden;
+    touch-action: none;
+  }
+  canvas {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+    cursor: grab;
+  }
+  canvas:active { cursor: grabbing; }
+
+  .loader {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13px;
+    color: #e2e8f0;
+    background: rgba(0, 0, 0, 0.25);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+    z-index: 4;
+    pointer-events: none;
+  }
+
+  /* ---- Minimal Top HUD ---- */
+  .hud-top {
+    position: absolute;
+    top: max(10px, env(safe-area-inset-top));
+    left: max(12px, env(safe-area-inset-left));
+    right: max(12px, env(safe-area-inset-right));
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    pointer-events: none;
+    z-index: 2;
+  }
+  .segmented {
+    display: inline-flex;
+    padding: 3px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface-glass);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    pointer-events: auto;
+  }
+  .seg-btn {
+    appearance: none;
+    border: none;
+    background: transparent;
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 6px 12px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+  }
+  .seg-btn.active {
+    background: var(--accent);
+    color: var(--accent-fg);
+  }
+  .top-actions {
+    display: flex;
+    gap: 6px;
+    pointer-events: auto;
+  }
+  .icon-pill {
+    appearance: none;
+    border: 1px solid var(--border);
+    background: var(--surface-glass);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 500;
+    padding: 7px 12px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s, color 0.15s;
+  }
+  .icon-pill.active {
+    background: var(--accent);
+    color: var(--accent-fg);
+    border-color: var(--accent);
+  }
+
+  /* High-contrast pill hint that auto-hides on first drag */
+  .hint {
+    position: absolute;
+    bottom: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text);
+    background: var(--surface-glass);
+    border: 1px solid var(--border);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    padding: 4px 12px;
+    border-radius: 999px;
+    pointer-events: none;
+    white-space: nowrap;
+    z-index: 2;
+    transition: opacity 0.3s ease;
+  }
+  .hint.hidden { opacity: 0; }
+
+  /* ---- Tabbed Collapsible Bottom Dock ---- */
+  .dock {
+    flex: 0 0 auto;
+    width: 100%;
+    background: var(--surface);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border-top: 1px solid var(--border);
+    padding: 0 max(12px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+    z-index: 3;
+  }
+  .dock-inner {
+    max-width: 680px;
+    margin: 0 auto;
+  }
+  .dock-tabs {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 7px 0 5px;
+  }
+  .tabs-left {
+    display: flex;
+    gap: 4px;
+    flex: 1;
+  }
+  .tab-btn {
+    flex: 1;
+    appearance: none;
+    border: 1px solid transparent;
+    background: var(--surface-pill);
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 7px 8px;
+    border-radius: 10px;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s, border-color 0.15s;
+  }
+  .tab-btn.active {
+    background: var(--accent);
+    color: var(--accent-fg);
+  }
+  .collapse-btn {
+    appearance: none;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--muted);
+    width: 32px;
+    height: 30px;
+    border-radius: 8px;
+    font-size: 14px;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .dock.collapsed .dock-body {
+    display: none;
+  }
+  .dock-body {
+    padding: 5px 0 3px;
+  }
+  .panel {
+    display: none;
+  }
+  .panel.active {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  /* Appearance Panel */
+  .row-flex {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+  }
+  .pickers {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .picker {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--text);
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .swatch-wrap {
+    position: relative;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    border: 2px solid var(--border);
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+  .swatch-wrap input[type="color"] {
+    position: absolute;
+    inset: -6px;
+    width: 36px;
+    height: 36px;
+    border: none;
+    padding: 0;
+    background: none;
+    cursor: pointer;
+  }
+  .skin-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-top: 6px;
+    border-top: 1px solid var(--border);
+  }
+  .skin-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .skin-swatches {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: nowrap;
+  }
+  .skin-dot {
+    appearance: none;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    border: 2px solid var(--border);
+    cursor: pointer;
+    padding: 0;
+    flex-shrink: 0;
+    transition: transform 0.12s, border-color 0.12s;
+  }
+  .skin-dot.active {
+    border-color: var(--accent);
+    transform: scale(1.14);
+    box-shadow: 0 0 0 2px var(--surface);
+  }
+
+  .presets {
+    display: flex;
+    gap: 6px;
+  }
+  .chip-btn {
+    appearance: none;
+    border: 1px solid var(--border);
+    background: var(--surface-pill);
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 500;
+    padding: 5px 10px;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s, color 0.15s;
+  }
+  .chip-btn:hover { border-color: var(--accent); }
+
+  /* Single-row Option Grids (5 animations, 4 backgrounds) */
+  .anim-grid {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 6px;
+  }
+  .bg-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+  }
+  .opt-card {
+    appearance: none;
+    border: 1px solid var(--border);
+    background: var(--surface-pill);
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 9px 4px;
+    border-radius: 10px;
+    cursor: pointer;
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    transition: border-color 0.15s, background 0.15s, color 0.15s, transform 0.1s;
+  }
+  .opt-card:active { transform: scale(0.97); }
+  .opt-card.active {
+    background: var(--accent);
+    color: var(--accent-fg);
+    border-color: var(--accent);
+  }
+
+  @media (max-width: 480px) {
+    .pickers { width: 100%; justify-content: space-between; gap: 6px; }
+    .presets { width: 100%; display: grid; grid-template-columns: repeat(3, 1fr); }
+    .chip-btn { text-align: center; }
+    .skin-swatches { gap: 5px; }
+    .skin-dot, .skin-swatches .swatch-wrap { width: 22px; height: 22px; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <div id="stage" class="stage">
+    <canvas id="gl"></canvas>
+    <div id="loader" class="loader">Cargando avatar 3D…</div>
+
+    <div class="hud-top">
+      <div class="segmented" role="group" aria-label="Vista de cámara">
+        <button id="viewFull" class="seg-btn active" type="button">Cuerpo</button>
+        <button id="viewFace" class="seg-btn" type="button">Rostro</button>
+      </div>
+      <div class="top-actions">
+        <button id="toggleSpin" class="icon-pill active" type="button">Girar</button>
+        <button id="toggleTheme" class="icon-pill" type="button">Tema</button>
+      </div>
+    </div>
+
+    <div id="hint" class="hint">Arrastrá para rotar · Pellizco para zoom</div>
+  </div>
+
+  <div id="dock" class="dock">
+    <div class="dock-inner">
+      <div class="dock-tabs">
+        <div class="tabs-left" role="tablist">
+          <button class="tab-btn active" data-tab="style" type="button" role="tab" aria-selected="true">Apariencia</button>
+          <button class="tab-btn" data-tab="anim" type="button" role="tab" aria-selected="false">Animaciones</button>
+          <button class="tab-btn" data-tab="bg" type="button" role="tab" aria-selected="false">Fondos</button>
+        </div>
+        <button id="collapseDock" class="collapse-btn" type="button" aria-label="Ocultar controles" aria-expanded="true">▾</button>
+      </div>
+
+      <div class="dock-body">
+        <!-- Tab 1: Appearance -->
+        <div class="panel active" data-panel="style">
+          <div class="row-flex">
+            <div class="pickers">
+              <label class="picker">
+                <span class="swatch-wrap"><input id="colShirt" type="color" value="#d63638" aria-label="Color de remera" /></span>
+                <span>Remera</span>
+              </label>
+              <label class="picker">
+                <span class="swatch-wrap"><input id="colPants" type="color" value="#2e4461" aria-label="Color de pantalón" /></span>
+                <span>Pantalón</span>
+              </label>
+              <label class="picker">
+                <span class="swatch-wrap"><input id="colShoes" type="color" value="#e4e6ea" aria-label="Color de calzado" /></span>
+                <span>Calzado</span>
+              </label>
+            </div>
+            <div class="presets">
+              <button id="presetMyLook" class="chip-btn" type="button">Mi look</button>
+              <button id="presetOriginal" class="chip-btn" type="button">Original</button>
+              <button id="presetRandom" class="chip-btn" type="button">Aleatorio</button>
+            </div>
+          </div>
+
+          <div class="skin-row">
+            <span class="skin-label">Piel</span>
+            <div class="skin-swatches">
+              <button class="skin-dot" data-skin="#f4cfb6" style="background:#f4cfb6" type="button" aria-label="Piel muy clara"></button>
+              <button class="skin-dot" data-skin="#ecc0a0" style="background:#ecc0a0" type="button" aria-label="Piel clara"></button>
+              <button class="skin-dot" data-skin="#e0b090" style="background:#e0b090" type="button" aria-label="Piel media cálida"></button>
+              <button class="skin-dot active" data-skin="#bd8763" style="background:#bd8763" type="button" aria-label="Piel trigueña"></button>
+              <button class="skin-dot" data-skin="#8f5c3e" style="background:#8f5c3e" type="button" aria-label="Piel morena"></button>
+              <button class="skin-dot" data-skin="#5c3824" style="background:#5c3824" type="button" aria-label="Piel oscura"></button>
+              <label class="swatch-wrap" title="Color de piel personalizado">
+                <input id="colSkin" type="color" value="#bd8763" aria-label="Color de piel personalizado" />
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 2: Animations -->
+        <div class="panel" data-panel="anim">
+          <div class="anim-grid">
+            <button class="opt-card active" data-anim="relax" type="button">Relax</button>
+            <button class="opt-card" data-anim="wave" type="button">Saludar</button>
+            <button class="opt-card" data-anim="dance" type="button">Baile</button>
+            <button class="opt-card" data-anim="jump" type="button">Salto</button>
+            <button class="opt-card" data-anim="walk" type="button">Caminar</button>
+          </div>
+        </div>
+
+        <!-- Tab 3: Backgrounds -->
+        <div class="panel" data-panel="bg">
+          <div class="bg-grid">
+            <button class="opt-card active" data-bg-choice="studio" type="button">Estudio</button>
+            <button class="opt-card" data-bg-choice="snow" type="button">Nieve</button>
+            <button class="opt-card" data-bg-choice="jungle" type="button">Selva</button>
+            <button class="opt-card" data-bg-choice="futuristic" type="button">Futurista</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>
