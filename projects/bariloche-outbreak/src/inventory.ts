@@ -80,7 +80,8 @@ export const ITEM_CATALOG: Record<ItemType, ItemDef> = {
     w: 1,
     h: 1,
     maxStack: 1,
-    description: 'Potent double-strength herbal poultice. Restores health completely to FINE.',
+    description:
+      'Potent double-strength herbal poultice. Restores health completely to FINE and steadies your aim & resilience briefly.',
     usable: true,
     discardable: true,
     accentColor: '#22c55e',
@@ -124,9 +125,9 @@ export class GridInventory {
   resetDefault(): void {
     this.items = [];
     this.nextId = 1;
-    // Standard Gendarme loadout: Pistol (2x2), 18 reserve 9mm rounds (2x1), 1 Defensive Dagger (1x2), 1 Green Herb (1x1)
+    // Survival horror Gendarme loadout: Pistol (2x2), 12 reserve 9mm rounds (2x1), 1 Defensive Dagger (1x2), 1 Green Herb (1x1)
     this.addItem('pistol', 1);
-    this.addItem('ammo_9mm', 18);
+    this.addItem('ammo_9mm', 12);
     this.addItem('dagger', 1);
     this.addItem('green_herb', 1);
   }
@@ -263,6 +264,16 @@ export class GridInventory {
 
   hasItemType(type: ItemType): boolean {
     return this.items.some((i) => i.type === type && i.qty > 0);
+  }
+
+  countItemType(type: ItemType): number {
+    return this.items
+      .filter((i) => i.type === type)
+      .reduce((sum, i) => sum + i.qty, 0);
+  }
+
+  hasCombinableHerbs(): boolean {
+    return this.items.filter((i) => i.type === 'green_herb').length >= 2;
   }
 
   consumeOne(type: ItemType): boolean {

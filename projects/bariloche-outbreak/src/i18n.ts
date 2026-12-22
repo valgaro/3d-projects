@@ -130,6 +130,19 @@ export interface UILexicon {
   combineAmmo: string;
   combineReloaded: (n: number) => string;
   combineNothing: string;
+  focusAiming: string;
+  focusReady: string;
+  focusCritHit: string;
+  focusKillHit: string;
+  doorFadeEyebrow: string;
+  caseLatchCode: string;
+  paperStamp: string;
+  catWeapon: string;
+  catAmmo: string;
+  catDefense: string;
+  catMedical: string;
+  catKey: string;
+  catEmpty: string;
 }
 
 const EN_UI: UILexicon = {
@@ -142,7 +155,7 @@ const EN_UI: UILexicon = {
   btnStart: 'START INVESTIGATION',
   btnContinue: 'CONTINUE CHECKPOINT',
   controlsDesktopHtml:
-    '<span>W/S Move</span> · <span>A/D Turn</span> · <span>Shift Sprint</span> · <span>Right-Click / J Aim</span> · <span>Left-Click / Space Fire</span> · <span>R Reload</span> · <span>Q Shove</span> · <span>E Interact</span> · <span>Tab / I Case</span>',
+    '<span>W/S Move</span> · <span>A/D Turn</span> · <span>Shift Sprint</span> · <span>F / S+Shift 180° Turn</span> · <span>Right-Click / J Focus Aim</span> · <span>Left-Click / Space Fire</span> · <span>R Reload</span> · <span>Q Shove</span> · <span>E Interact</span> · <span>Tab / I Case</span>',
   controlsTouchHtml:
     '<span>D-Pad Move/Turn</span> · <span>X Fire</span> · <span>A Interact/Stab</span> · <span>B Shove</span> · <span>Y Reload</span>',
   hudCaseBtn: 'CASE [TAB]',
@@ -199,7 +212,7 @@ const EN_UI: UILexicon = {
   noteCloseBtn: 'CLOSE [E / ESC]',
   pauseTitle: 'INVESTIGATION PAUSED',
   pauseControlsNote:
-    'W/S (Up/Down) move forward or back · A/D (Left/Right) rotate in place · Shift sprint · Right-Click / J aim · Left-Click / Space fire · R reload · Q shove / dagger counter · E interact · Tab / I attaché case & diary files · Esc / P pause.',
+    'W/S (Up/Down) move forward or back · A/D (Left/Right) rotate · Shift sprint · F or S+Shift 180° quick-turn · Hold Right-Click / J steady to Focus Aim (crit headshot) · Left-Click / Space fire · R reload · Q shove / dagger counter · E interact · Tab / I attaché case & diary files · Esc / P pause.',
   btnResume: 'RESUME',
   btnLoadCheckpoint: 'LOAD LAST CHECKPOINT',
   btnRestart: 'RESTART FROM BEGINNING',
@@ -246,6 +259,19 @@ const EN_UI: UILexicon = {
   combineAmmo: 'Consolidated 9mm ammunition boxes.',
   combineReloaded: (n) => `Loaded ${n} round${n === 1 ? '' : 's'} into the 9mm Pistol.`,
   combineNothing: 'Nothing happened.',
+  focusAiming: 'FOCUS',
+  focusReady: 'CRIT LOCK',
+  focusCritHit: 'CRITICAL',
+  focusKillHit: 'HEADSHOT',
+  doorFadeEyebrow: 'HOTEL NAHUEL HUAPI',
+  caseLatchCode: 'GENDARMERÍA NACIONAL · TACTICAL ATTACHÉ CASE',
+  paperStamp: 'CASE FILE #04-BRC',
+  catWeapon: 'SIDEARM',
+  catAmmo: 'AMMUNITION',
+  catDefense: 'DEFENSIVE',
+  catMedical: 'MEDICAL',
+  catKey: 'KEY ITEM',
+  catEmpty: 'CASE SLOT',
 };
 
 const ES_UI: UILexicon = {
@@ -258,9 +284,9 @@ const ES_UI: UILexicon = {
   btnStart: 'INICIAR INVESTIGACIÓN',
   btnContinue: 'CONTINUAR PUNTO DE CONTROL',
   controlsDesktopHtml:
-    '<span>W/S Moverse</span> · <span>A/D Girar</span> · <span>Shift Correr</span> · <span>Clic Der. / J Apuntar</span> · <span>Clic Izq. / Espacio Disparar</span> · <span>R Recargar</span> · <span>Q Empujar</span> · <span>E Interactuar</span> · <span>Tab / I Maletín</span>',
+    '<span>W/S Moverse</span> · <span>A/D Girar</span> · <span>Shift Correr</span> · <span>F / S+Shift Giro 180°</span> · <span>Clic Der. / J Enfoque</span> · <span>Clic Izq. / Espacio Disparar</span> · <span>R Recargar</span> · <span>Q Empujar</span> · <span>E Interactuar</span> · <span>Tab / I Maletín</span>',
   controlsTouchHtml:
-    '<span>Cruceta Mover/Girar</span> · <span>X Disparar</span> · <span>A Interactuar/Puñal</span> · <span>B Empujar</span> · <span>Y Recargar</span>',
+    '<span>Cruceta Mover/Girar</span> · <span>X Disparar</span> · <span>A Usar/Puñal</span> · <span>B Empujar</span> · <span>Y Recargar</span>',
   hudCaseBtn: 'MALETÍN [TAB]',
   hudMenuBtn: 'MENÚ [ESC]',
   sfxOn: 'AUDIO SÍ',
@@ -315,7 +341,7 @@ const ES_UI: UILexicon = {
   noteCloseBtn: 'CERRAR [E / ESC]',
   pauseTitle: 'INVESTIGACIÓN EN PAUSA',
   pauseControlsNote:
-    'W/S (Arriba/Abajo) avanzar o retroceder · A/D (Izq./Der.) girar · Shift correr · Clic Der. / J apuntar · Clic Izq. / Espacio disparar · R recargar · Q empujar / puñal · E interactuar · Tab / I maletín y diarios · Esc / P pausa.',
+    'W/S (Arriba/Abajo) avanzar o retroceder · A/D (Izq./Der.) girar · Shift correr · F o S+Shift giro rápido 180° · Mantené Clic Der. / J firme para Enfoque (tiro crítico) · Clic Izq. / Espacio disparar · R recargar · Q empujar / puñal · E interactuar · Tab / I maletín y diarios · Esc / P pausa.',
   btnResume: 'REANUDAR',
   btnLoadCheckpoint: 'CARGAR ÚLTIMO PUNTO DE CONTROL',
   btnRestart: 'REINICIAR DESDE EL PRINCIPIO',
@@ -362,6 +388,19 @@ const ES_UI: UILexicon = {
   combineAmmo: 'Agrupaste las cajas de munición 9mm.',
   combineReloaded: (n) => `Cargaste ${n} bala${n === 1 ? '' : 's'} en la Pistola 9mm.`,
   combineNothing: 'No pasó nada.',
+  focusAiming: 'ENFOQUE',
+  focusReady: 'CRÍTICO',
+  focusCritHit: '¡CRÍTICO!',
+  focusKillHit: '¡TIRO LETAL!',
+  doorFadeEyebrow: 'HOTEL NAHUEL HUAPI',
+  caseLatchCode: 'GENDARMERÍA NACIONAL · MALETÍN TÁCTICO',
+  paperStamp: 'EXPEDIENTE #04-BRC',
+  catWeapon: 'ARMA',
+  catAmmo: 'MUNICIÓN',
+  catDefense: 'DEFENSIVO',
+  catMedical: 'MÉDICO',
+  catKey: 'OBJETO CLAVE',
+  catEmpty: 'CASILLERO',
 };
 
 export function getUI(lang: Lang): UILexicon {
@@ -382,6 +421,29 @@ export const ROOM_TITLES: Record<Lang, Record<RoomId, string>> = {
     dining_hall: 'Comedor Patagónico',
     east_gallery: 'Galería de la Escalera Este',
     study: 'Estudio del Director',
+  },
+};
+
+export const ITEM_CODE: Record<Lang, Record<ItemType, string>> = {
+  en: {
+    pistol: '9MM',
+    ammo_9mm: 'AMMO',
+    dagger: 'DEF',
+    first_aid: 'MED+',
+    green_herb: 'HERB',
+    mixed_herb: 'HERB+',
+    study_key: 'KEY-S',
+    master_key: 'KEY-M',
+  },
+  es: {
+    pistol: '9MM',
+    ammo_9mm: 'MUN.',
+    dagger: 'DEF.',
+    first_aid: 'MED+',
+    green_herb: 'HIERBA',
+    mixed_herb: 'HIERB+',
+    study_key: 'LLAVE',
+    master_key: 'MAEST.',
   },
 };
 

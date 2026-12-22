@@ -239,16 +239,29 @@ const CHACARERA_SCORE: ChacareraBar[] = [
 // Eighth-note step duration (~102 dotted-quarter BPM -> ~1.18s per 6/8 bar)
 const STEP_SEC = 0.196;
 
+export type InvestigatorAudioCue =
+  | 'door_latch'
+  | 'door_close'
+  | 'enter_danger'
+  | 'key_found'
+  | 'critical_hit'
+  | 'focus_lock'
+  | 'low_health'
+  | 'radio_chatter';
+
 /**
  * Synthesizes an Argentine chacarera (bombo legüero 6/8+3/4 hemiola, criolla
  * guitar bass & rasgueo, and reed bandoneón/accordion melody) processed through
  * a lo-fi vintage AM tabletop radio chain (narrow bandpass, warm tube saturation,
  * faint vinyl/radio static crackle) with spatial distance attenuation from the
- * Grand Reception desk.
+ * Grand Reception desk, plus contextual Bariloche Gendarmería investigator &
+ * Resident Evil horror cues.
  */
 export class VintageRadioAudio {
   private ctx: AudioContext | null = null;
   private preBus: GainNode | null = null;
+  private sfxBus: GainNode | null = null;
+  private lpNode: BiquadFilterNode | null = null;
   private spatialGain: GainNode | null = null;
   private panNode: StereoPannerNode | null = null;
   private nodes: AudioNode[] = [];
@@ -263,10 +276,16 @@ export class VintageRadioAudio {
 
   private readonly tmpCamRight = new THREE.Vector3();
 
-  start(ctx: AudioContext, destinationBus: GainNode, initialRoom: RoomId): void {
+  start(
+    ctx: AudioContext,
+    destinationBus: GainNode,
+    initialRoom: RoomId,
+    sfxBus?: GainNode | null
+  ): void {
     if (this.started) return;
     this.started = true;
     this.ctx = ctx;
+    this.sfxBus = sfxBus ?? destinationBus;
 
     try {
       // 1. Pre-mix bus where all chacarera instruments + static enter the radio speaker
@@ -296,6 +315,7 @@ export class VintageRadioAudio {
       lp.type = 'lowpass';
       lp.frequency.value = 2650;
       lp.Q.value = 0.95;
+      this.lpNode = lp;
 
       const midPeak = ctx.createBiquadFilter();
       midPeak.type = 'peaking';
@@ -321,8 +341,8 @@ export class VintageRadioAudio {
       }
       this.nodes.push(preBus, shaper, hp, lp, midPeak, spatialGain);
 
-      // 5. Short white-noise buffer reused for bombo rim/rasgueo transients
-      const nLen = Math.floor(ctx.sampleRate * 0.12);
+      // 5. Short white-noise buffer reused for bombo rim/rasgueo & investigator cues
+      const nLen = Math.floor(ctx.sampleRate * 0.16);
       const nBuf = ctx.createBuffer(1, nLen, ctx.sampleRate);
       const nData = nBuf.getChannelData(0);
       for (let i = 0; i < nLen; i++) {
@@ -380,33 +400,59 @@ export class VintageRadioAudio {
     if (!ctx || !this.spatialGain || !this.preBus) return;
     const now = ctx.currentTime;
 
-    const audible = room === 'lobby' && (screen === 'playing' || screen === 'title');
-    if (!audible) {
+    const isActiveScreen = screen === 'playing' || screen === 'title';
+    const inLobby = room === 'lobby';
+    // Subtle muffled doorway bleed into the adjacent timber wings right beside the lobby door
+    const adjacentDist =
+      room === 'west_corridor'
+        ? Math.hypot(playerX - -15.12, playerZ - 0.2)
+        : room === 'east_gallery'
+        ? Math.hypot(playerX - 15.12, playerZ - 0.2)
+        : Infinity;
+    const adjacentBleed = isActiveScreen && !inLobby && adjacentDist < 5.5;
+
+    if (!isActiveScreen || (!inLobby && !adjacentBleed)) {
       this.spatialGain.gain.setTargetAtTime(0.0, now, 0.10);
       return;
     }
 
-    // Distance attenuation from the reception desk radio
-    const dx = LOBBY_RADIO_POS[0] - playerX;
-    const dz = LOBBY_RADIO_POS[2] - playerZ;
-    const distSq = dx * dx + dz * dz;
-    // Clear and present near the reception desk, softly fading across the grand lobby
-    const atten = Math.max(0.09, Math.min(1.0, 1.0 / (1.0 + distSq * 0.075)));
-    const targetGain = (screen === 'title' ? 0.24 : 0.34) * atten;
-    this.spatialGain.gain.setTargetAtTime(targetGain, now, 0.12);
+    if (inLobby) {
+      // Distance attenuation from the reception desk radio + subtle Patagonian blizzard AM fade drift
+      const dx = LOBBY_RADIO_POS[0] - playerX;
+      const dz = LOBBY_RADIO_POS[2] - playerZ;
+      const distSq = dx * dx + dz * dz;
+      const atten = Math.max(0.09, Math.min(1.0, 1.0 / (1.0 + distSq * 0.075)));
+      const stormDrift = 0.93 + 0.07 * Math.sin(now * 0.37) * Math.cos(now * 0.19);
+      const targetGain = (screen === 'title' ? 0.24 : 0.34) * atten * stormDrift;
+      this.spatialGain.gain.setTargetAtTime(targetGain, now, 0.12);
+      if (this.lpNode) {
+        this.lpNode.frequency.setTargetAtTime(2650, now, 0.15);
+      }
+    } else {
+      // Distant muffled AM music seeping beneath the heavy hotel lobby door
+      const bleedFactor = Math.max(0, 1 - adjacentDist / 5.5);
+      this.spatialGain.gain.setTargetAtTime(0.055 * bleedFactor * bleedFactor, now, 0.15);
+      if (this.lpNode) {
+        this.lpNode.frequency.setTargetAtTime(640, now, 0.15);
+      }
+    }
 
     // Stereo panning relative to active fixed camera orientation
     if (this.panNode && camera) {
-      this.tmpCamRight.set(1, 0, 0).applyQuaternion(camera.quaternion);
-      const toRadioX = LOBBY_RADIO_POS[0] - camera.position.x;
-      const toRadioZ = LOBBY_RADIO_POS[2] - camera.position.z;
-      const len = Math.max(0.01, Math.hypot(toRadioX, toRadioZ));
-      const pan = THREE.MathUtils.clamp(
-        (toRadioX / len) * this.tmpCamRight.x + (toRadioZ / len) * this.tmpCamRight.z,
-        -0.78,
-        0.78
-      );
-      this.panNode.pan.setTargetAtTime(pan, now, 0.12);
+      if (inLobby) {
+        this.tmpCamRight.set(1, 0, 0).applyQuaternion(camera.quaternion);
+        const toRadioX = LOBBY_RADIO_POS[0] - camera.position.x;
+        const toRadioZ = LOBBY_RADIO_POS[2] - camera.position.z;
+        const len = Math.max(0.01, Math.hypot(toRadioX, toRadioZ));
+        const pan = THREE.MathUtils.clamp(
+          (toRadioX / len) * this.tmpCamRight.x + (toRadioZ / len) * this.tmpCamRight.z,
+          -0.78,
+          0.78
+        );
+        this.panNode.pan.setTargetAtTime(pan, now, 0.12);
+      } else {
+        this.panNode.pan.setTargetAtTime(room === 'west_corridor' ? 0.45 : -0.45, now, 0.15);
+      }
     }
 
     if (ctx.state !== 'running') return;
@@ -428,6 +474,219 @@ export class VintageRadioAudio {
         this.stepInBar = 0;
         this.barIndex = (this.barIndex + 1) % CHACARERA_SCORE.length;
       }
+    }
+  }
+
+  /**
+   * Procedural survival-horror & Bariloche Gendarmería patrol radio SFX cues.
+   * Safe to call even if WebAudio is locked or unavailable.
+   */
+  playCue(kind: InvestigatorAudioCue): void {
+    const ctx = this.ctx;
+    const bus = this.sfxBus;
+    if (!ctx || !bus || ctx.state !== 'running') return;
+    const now = ctx.currentTime;
+
+    try {
+      if (kind === 'door_latch') {
+        // Brass handle turn click + tense low wooden hinge groan
+        if (this.noiseBuf) {
+          const click = ctx.createBufferSource();
+          click.buffer = this.noiseBuf;
+          const bp = ctx.createBiquadFilter();
+          bp.type = 'bandpass';
+          bp.frequency.setValueAtTime(1900, now);
+          bp.Q.value = 5.5;
+          const g = ctx.createGain();
+          g.gain.setValueAtTime(0.0001, now);
+          g.gain.linearRampToValueAtTime(0.28, now + 0.005);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + 0.055);
+          click.connect(bp).connect(g).connect(bus);
+          click.start(now);
+          click.stop(now + 0.065);
+        }
+        const creak = ctx.createOscillator();
+        creak.type = 'sawtooth';
+        creak.frequency.setValueAtTime(148, now + 0.06);
+        creak.frequency.exponentialRampToValueAtTime(112, now + 0.34);
+        const lp = ctx.createBiquadFilter();
+        lp.type = 'bandpass';
+        lp.frequency.setValueAtTime(420, now + 0.06);
+        lp.Q.value = 4.2;
+        const cg = ctx.createGain();
+        cg.gain.setValueAtTime(0.0001, now + 0.06);
+        cg.gain.linearRampToValueAtTime(0.11, now + 0.14);
+        cg.gain.exponentialRampToValueAtTime(0.0001, now + 0.38);
+        creak.connect(lp).connect(cg).connect(bus);
+        creak.start(now + 0.06);
+        creak.stop(now + 0.40);
+      } else if (kind === 'door_close') {
+        // Heavy cypress door thud & iron bolt settling behind you
+        const thud = ctx.createOscillator();
+        thud.type = 'triangle';
+        thud.frequency.setValueAtTime(115, now);
+        thud.frequency.exponentialRampToValueAtTime(42, now + 0.14);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.linearRampToValueAtTime(0.32, now + 0.008);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
+        thud.connect(g).connect(bus);
+        thud.start(now);
+        thud.stop(now + 0.2);
+
+        if (this.noiseBuf) {
+          const latch = ctx.createBufferSource();
+          latch.buffer = this.noiseBuf;
+          const bp = ctx.createBiquadFilter();
+          bp.type = 'bandpass';
+          bp.frequency.setValueAtTime(1450, now + 0.05);
+          bp.Q.value = 4.0;
+          const lg = ctx.createGain();
+          lg.gain.setValueAtTime(0.0001, now + 0.05);
+          lg.gain.linearRampToValueAtTime(0.18, now + 0.056);
+          lg.gain.exponentialRampToValueAtTime(0.0001, now + 0.11);
+          latch.connect(bp).connect(lg).connect(bus);
+          latch.start(now + 0.05);
+          latch.stop(now + 0.12);
+        }
+      } else if (kind === 'enter_danger') {
+        // Subtle Resident Evil dark-room dread sub-swell + brief patrol VHF static hiss
+        const sub = ctx.createOscillator();
+        sub.type = 'sine';
+        sub.frequency.setValueAtTime(62, now);
+        sub.frequency.exponentialRampToValueAtTime(44, now + 0.95);
+        const sg = ctx.createGain();
+        sg.gain.setValueAtTime(0.0001, now);
+        sg.gain.linearRampToValueAtTime(0.20, now + 0.22);
+        sg.gain.exponentialRampToValueAtTime(0.0001, now + 1.05);
+        sub.connect(sg).connect(bus);
+        sub.start(now);
+        sub.stop(now + 1.1);
+
+        if (this.noiseBuf) {
+          const sq = ctx.createBufferSource();
+          sq.buffer = this.noiseBuf;
+          const bp = ctx.createBiquadFilter();
+          bp.type = 'bandpass';
+          bp.frequency.setValueAtTime(2150, now + 0.08);
+          bp.Q.value = 2.4;
+          const ng = ctx.createGain();
+          ng.gain.setValueAtTime(0.0001, now + 0.08);
+          ng.gain.linearRampToValueAtTime(0.11, now + 0.11);
+          ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.23);
+          sq.connect(bp).connect(ng).connect(bus);
+          sq.start(now + 0.08);
+          sq.stop(now + 0.24);
+        }
+      } else if (kind === 'key_found') {
+        // Classic eerie metallic brass chime + subtle minor-9th discovery sting
+        const notes = [440, 659.25, 987.77];
+        notes.forEach((hz, idx) => {
+          const t0 = now + idx * 0.055;
+          const osc = ctx.createOscillator();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(hz, t0);
+          const g = ctx.createGain();
+          g.gain.setValueAtTime(0.0001, t0);
+          g.gain.linearRampToValueAtTime(0.14 - idx * 0.025, t0 + 0.015);
+          g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.65);
+          osc.connect(g).connect(bus);
+          osc.start(t0);
+          osc.stop(t0 + 0.68);
+        });
+      } else if (kind === 'critical_hit') {
+        // Crisp RE2-style headshot crunch: tight low punch + high wet snap
+        const punch = ctx.createOscillator();
+        punch.type = 'sine';
+        punch.frequency.setValueAtTime(195, now);
+        punch.frequency.exponentialRampToValueAtTime(52, now + 0.11);
+        const pg = ctx.createGain();
+        pg.gain.setValueAtTime(0.0001, now);
+        pg.gain.linearRampToValueAtTime(0.45, now + 0.004);
+        pg.gain.exponentialRampToValueAtTime(0.0001, now + 0.13);
+        punch.connect(pg).connect(bus);
+        punch.start(now);
+        punch.stop(now + 0.14);
+
+        if (this.noiseBuf) {
+          const snap = ctx.createBufferSource();
+          snap.buffer = this.noiseBuf;
+          const bp = ctx.createBiquadFilter();
+          bp.type = 'bandpass';
+          bp.frequency.setValueAtTime(2600, now);
+          bp.Q.value = 1.6;
+          const ng = ctx.createGain();
+          ng.gain.setValueAtTime(0.0001, now);
+          ng.gain.linearRampToValueAtTime(0.42, now + 0.003);
+          ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.085);
+          snap.connect(bp).connect(ng).connect(bus);
+          snap.start(now);
+          snap.stop(now + 0.095);
+        }
+      } else if (kind === 'focus_lock') {
+        // Subtle crisp tactical iron-sight focus confirmation tick
+        const tick = ctx.createOscillator();
+        tick.type = 'sine';
+        tick.frequency.setValueAtTime(1320, now);
+        tick.frequency.exponentialRampToValueAtTime(1760, now + 0.035);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.linearRampToValueAtTime(0.075, now + 0.005);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + 0.05);
+        tick.connect(g).connect(bus);
+        tick.start(now);
+        tick.stop(now + 0.055);
+      } else if (kind === 'low_health') {
+        // Deep survival-horror lub-dub heartbeat thump
+        const beats = [
+          { off: 0.0, freq: 64, amp: 0.22 },
+          { off: 0.19, freq: 54, amp: 0.15 },
+        ];
+        for (const b of beats) {
+          const t0 = now + b.off;
+          const osc = ctx.createOscillator();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(b.freq, t0);
+          osc.frequency.exponentialRampToValueAtTime(32, t0 + 0.13);
+          const g = ctx.createGain();
+          g.gain.setValueAtTime(0.0001, t0);
+          g.gain.linearRampToValueAtTime(b.amp, t0 + 0.015);
+          g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.15);
+          osc.connect(g).connect(bus);
+          osc.start(t0);
+          osc.stop(t0 + 0.16);
+        }
+      } else if (kind === 'radio_chatter') {
+        // Short Bariloche Gendarmería VHF patrol radio squelch + broken carrier tone
+        if (this.noiseBuf) {
+          const sq = ctx.createBufferSource();
+          sq.buffer = this.noiseBuf;
+          const bp = ctx.createBiquadFilter();
+          bp.type = 'bandpass';
+          bp.frequency.setValueAtTime(1850, now);
+          bp.Q.value = 3.2;
+          const ng = ctx.createGain();
+          ng.gain.setValueAtTime(0.0001, now);
+          ng.gain.linearRampToValueAtTime(0.15, now + 0.015);
+          ng.gain.setValueAtTime(0.12, now + 0.11);
+          ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.15);
+          sq.connect(bp).connect(ng).connect(bus);
+          sq.start(now);
+          sq.stop(now + 0.16);
+        }
+        const beep = ctx.createOscillator();
+        beep.type = 'sine';
+        beep.frequency.setValueAtTime(1040, now + 0.11);
+        const bg = ctx.createGain();
+        bg.gain.setValueAtTime(0.0001, now + 0.11);
+        bg.gain.linearRampToValueAtTime(0.07, now + 0.118);
+        bg.gain.exponentialRampToValueAtTime(0.0001, now + 0.175);
+        beep.connect(bg).connect(bus);
+        beep.start(now + 0.11);
+        beep.stop(now + 0.185);
+      }
+    } catch {
+      // Non-fatal transient WebAudio error
     }
   }
 

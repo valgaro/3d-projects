@@ -53,6 +53,31 @@ import {
 
 const SAVE_KEY = 'bariloche_checkpoint_v1';
 const MAG_CAPACITY = 12;
+const FOCUS_AIM_DURATION = 0.85;
+const FOCUS_READY_THRESHOLD = 0.96;
+const QUICK_TURN_DURATION = 0.26;
+const DOOR_TRANSITION_DURATION = 0.78;
+const DOOR_SWAP_AT = 0.38;
+
+interface EnemyCombatMeta {
+  staggerAccum: number;
+  flinchTimer: number;
+  lungeTimer: number;
+  lungeCooldown: number;
+}
+
+type ExtendedGameUI = GameUI & {
+  setAimFocus?: (
+    active: boolean,
+    focus: number,
+    lockedOn?: boolean,
+    screenX?: number,
+    screenY?: number
+  ) => void;
+  triggerDamagePulse?: (intensity?: number) => void;
+  triggerCritFlash?: (isKill?: boolean) => void;
+  setDoorFade: (active: boolean, roomTitle?: string) => void;
+};
 
 export class BarilocheGame {
   private canvas: HTMLCanvasElement;
@@ -85,8 +110,10 @@ export class BarilocheGame {
 
   private unlockedDoors = new Set<string>();
   private collectedDiaries = new Set<string>();
+  private visitedRooms = new Set<RoomId>(['lobby']);
   private activeDiaryPage: DiaryPageDef | null = null;
   private envCommentIndex = new Map<string, number>();
+  private enemyCombat = new Map<string, EnemyCombatMeta>();
   private lastCheckpoint: CheckpointSnapshot | null = null;
   private savedCheckpointAvailable = false;
 
@@ -96,6 +123,10 @@ export class BarilocheGame {
   private mouseAiming = false;
   private keyAiming = false;
   private gamepadAiming = false;
+  private aimFocus = 0;
+  private focusLockCuePlayed = false;
+  private lastHitCrit = false;
+  private hitStopTimer = 0;
   private fireCooldown = 0;
   private reloadTimer = 0;
   private shoveTimer = 0;
@@ -115,6 +146,23 @@ export class BarilocheGame {
   private creakTimer = 5.5;
   private transitionTimer = 0;
   private pendingDoor: DoorDef | null = null;
+
+  // Classic RE 180° Quick-Turn & smooth tank movement / camera-cut continuity
+  private quickTurnActive = false;
+  private quickTurnElapsed = 0;
+  private quickTurnStartYaw = 0;
+  private quickTurnMidStepPlayed = false;
+  private quickTurnCooldown = 0;
+  private smoothTurnVel = 0;
+  private smoothFwdVel = 0;
+  private cameraCutGraceTimer = 0;
+  private cameraCutLockedYaw: number | null = null;
+  private cameraCutHeldDir = 0;
+
+  // Survival horror resource pacing (herb fortitude & DANGER heartbeat)
+  private herbFortitudeTimer = 0;
+  private dangerHeartbeatTimer = 0.85;
+  private showedHerbCombineHint = false;
 
   // Spatial creak buffers, surface Foley footstep buffers, procedural wind & fireplace audio
   private creakBuffers: AudioBuffer[] = [];
@@ -139,6 +187,7 @@ export class BarilocheGame {
   private tmpLaserStart = new THREE.Vector3();
   private tmpLaserEnd = new THREE.Vector3();
   private tmpPromptPos = new THREE.Vector3();
+  private tmpAimProj = new THREE.Vector3();
   private tmpCamRight = new THREE.Vector3();
   private lastTouchControlSig = '';
 
@@ -148,8 +197,13 @@ export class BarilocheGame {
   private grabBiteTimer = 0;
   private invulnTimer = 0;
 
-  // Fixed camera state
+  // Fixed camera state & tactile recoil shake
   private activeCameraId = '';
+  private cameraBasePos = new THREE.Vector3();
+  private cameraBaseLookAt = new THREE.Vector3();
+  private cameraBaseFov = 48;
+  private cameraShake = 0;
+  private cameraFovKick = 0;
 
   // Physics accumulator
   private simAccum = 0;
@@ -163,10 +217,46 @@ export class BarilocheGame {
   private lastGamepadReload = false;
   private lastGamepadInventory = false;
   private lastGamepadPause = false;
+  private lastGamepadQuickTurn = false;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
     this.audio = createAudio({ bgmVolume: 0.56, sfxVolume: 0.90 });
+  }
+
+  private getExtUI(): ExtendedGameUI | undefined {
+    return this.ui as ExtendedGameUI | undefined;
+  }
+
+  private callSetDoorFade(active: boolean, roomTitle?: string): void {
+    this.getExtUI()?.setDoorFade(active, roomTitle);
+  }
+
+  private callSetAimFocus(
+    active: boolean,
+    focus: number,
+    lockedOn = false,
+    screenX?: number,
+    screenY?: number
+  ): void {
+    this.getExtUI()?.setAimFocus?.(active, focus, lockedOn, screenX, screenY);
+  }
+
+  private callTriggerDamagePulse(intensity = 0.85): void {
+    this.getExtUI()?.triggerDamagePulse?.(intensity);
+  }
+
+  private callTriggerCritFlash(isKill = false): void {
+    this.getExtUI()?.triggerCritFlash?.(isKill);
+  }
+
+  private getEnemyMeta(id: string): EnemyCombatMeta {
+    let meta = this.enemyCombat.get(id);
+    if (!meta) {
+      meta = { staggerAccum: 0, flinchTimer: 0, lungeTimer: 0, lungeCooldown: 0 };
+      this.enemyCombat.set(id, meta);
+    }
+    return meta;
   }
 
   async init(): Promise<void> {
@@ -325,7 +415,12 @@ export class BarilocheGame {
     this.startWindHowlSynth();
     this.startFireplaceAudio();
     if (this.audio.context && this.audio.bgmGain) {
-      this.vintageRadio.start(this.audio.context, this.audio.bgmGain, this.currentRoom);
+      this.vintageRadio.start(
+        this.audio.context,
+        this.audio.bgmGain,
+        this.currentRoom,
+        this.audio.sfxGain
+      );
     }
     void this.loadSpatialCreaks();
     void this.loadFootstepBuffers();
@@ -754,7 +849,13 @@ export class BarilocheGame {
 
   private updateAimingState(): void {
     this.keyAiming = this.keys.has('KeyJ');
-    this.aiming = this.mouseAiming || this.keyAiming || this.gamepadAiming;
+    const nextAiming = !this.quickTurnActive && (this.mouseAiming || this.keyAiming || this.gamepadAiming);
+    if (!nextAiming && this.aiming) {
+      this.aimFocus = 0;
+      this.focusLockCuePlayed = false;
+      this.callSetAimFocus(false, 0, false);
+    }
+    this.aiming = nextAiming;
   }
 
   private clearInputState(): void {
@@ -763,6 +864,40 @@ export class BarilocheGame {
     this.keyAiming = false;
     this.gamepadAiming = false;
     this.aiming = false;
+    this.aimFocus = 0;
+    this.focusLockCuePlayed = false;
+    this.smoothTurnVel = 0;
+    this.smoothFwdVel = 0;
+    this.callSetAimFocus(false, 0, false);
+  }
+
+  private tryQuickTurn(): void {
+    if (
+      this.screen !== 'playing' ||
+      this.transitionTimer > 0 ||
+      this.grabbedBy ||
+      this.quickTurnActive ||
+      this.quickTurnCooldown > 0 ||
+      this.reloadTimer > 0
+    ) {
+      return;
+    }
+    // Cancel aiming cleanly for classic RE snappy 180° escape pivot
+    this.aiming = false;
+    this.aimFocus = 0;
+    this.focusLockCuePlayed = false;
+    this.callSetAimFocus(false, 0, false);
+    this.world.setAimLaser(false);
+
+    this.quickTurnActive = true;
+    this.quickTurnElapsed = 0;
+    this.quickTurnStartYaw = this.playerYaw;
+    this.quickTurnMidStepPlayed = false;
+    this.quickTurnCooldown = 0.52;
+    this.cameraCutLockedYaw = null;
+    this.smoothTurnVel = 0;
+    this.playFootstep('pivot');
+    navigator.vibrate?.(14);
   }
 
   /** Keep mobile touch controls stable while playing so D-pad movement is never interrupted by nearby props/enemies. */
@@ -851,7 +986,19 @@ export class BarilocheGame {
 
       if (e.repeat) return;
 
-      if (e.code === 'KeyE') {
+      // Classic Resident Evil 180° Quick-Turn: [F] key OR [S/Down + Shift] tap
+      const holdingBack = this.keys.has('KeyS') || this.keys.has('ArrowDown');
+      const holdingFwd = this.keys.has('KeyW') || this.keys.has('ArrowUp');
+      const holdingShift = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+
+      if (e.code === 'KeyF') {
+        this.tryQuickTurn();
+      } else if (
+        ((e.code === 'ShiftLeft' || e.code === 'ShiftRight') && holdingBack && !holdingFwd) ||
+        ((e.code === 'KeyS' || e.code === 'ArrowDown') && holdingShift && !holdingFwd)
+      ) {
+        this.tryQuickTurn();
+      } else if (e.code === 'KeyE') {
         if (this.grabbedBy) this.tryBreakFree();
         else this.tryInteract();
       } else if (e.code === 'Space') {
@@ -1033,6 +1180,10 @@ export class BarilocheGame {
     this.keyAiming = false;
     this.gamepadAiming = false;
     this.aiming = false;
+    this.aimFocus = 0;
+    this.focusLockCuePlayed = false;
+    this.lastHitCrit = false;
+    this.hitStopTimer = 0;
     this.fireCooldown = 0;
     this.reloadTimer = 0;
     this.shoveTimer = 0;
@@ -1042,7 +1193,19 @@ export class BarilocheGame {
     this.muzzleTimer = 0;
     this.transitionTimer = 0;
     this.pendingDoor = null;
-    this.ui.setDoorFade(false);
+    this.quickTurnActive = false;
+    this.quickTurnElapsed = 0;
+    this.quickTurnCooldown = 0;
+    this.smoothTurnVel = 0;
+    this.smoothFwdVel = 0;
+    this.cameraCutGraceTimer = 0;
+    this.cameraCutLockedYaw = null;
+    this.cameraCutHeldDir = 0;
+    this.cameraShake = 0;
+    this.cameraFovKick = 0;
+    this.callSetDoorFade(false);
+    this.callSetAimFocus(false, 0, false);
+    this.ui.setGrabPrompt(false, false, 0);
     this.world.setAimLaser(false);
   }
 
@@ -1058,10 +1221,15 @@ export class BarilocheGame {
     this.elapsedPlaySec = 0;
     this.grabbedBy = null;
     this.grabEscapeProgress = 0;
+    this.herbFortitudeTimer = 0;
+    this.dangerHeartbeatTimer = 0.85;
+    this.showedHerbCombineHint = false;
     this.unlockedDoors.clear();
     this.collectedDiaries.clear();
+    this.visitedRooms = new Set<RoomId>(['lobby']);
     this.activeDiaryPage = null;
     this.envCommentIndex.clear();
+    this.enemyCombat.clear();
     this.inventory.resetDefault();
     this.resetActionTimers();
     this.world.playerRig.reset();
@@ -1165,6 +1333,7 @@ export class BarilocheGame {
     this.magAmmo = Number.isFinite(snap.magAmmo) ? snap.magAmmo : MAG_CAPACITY;
     this.kills = Number.isFinite(snap.kills) ? snap.kills : 0;
     this.score = Number.isFinite(snap.score) ? snap.score : 0;
+    this.herbFortitudeTimer = 0;
 
     this.inventory.loadFromSnapshot(Array.isArray(snap.inventory) ? snap.inventory : []);
     this.unlockedDoors = new Set(Array.isArray(snap.unlockedDoors) ? snap.unlockedDoors : []);
@@ -1172,6 +1341,7 @@ export class BarilocheGame {
       Array.isArray(snap.collectedDiaries) ? snap.collectedDiaries : []
     );
     this.activeDiaryPage = null;
+    this.enemyCombat.clear();
     this.resetActionTimers();
     this.world.playerRig.reset();
 
@@ -1234,12 +1404,39 @@ export class BarilocheGame {
   }
 
   private placePlayer(x: number, z: number, yaw: number, room: RoomId): void {
+    // Clear any transient grab / aim / quick-turn / stagger lock cleanly across room changes & teleports
+    if (this.grabbedBy) {
+      this.grabbedBy.grabBlend = 0;
+      this.grabbedBy.attackCooldown = 0.8;
+    }
+    this.grabbedBy = null;
+    this.grabEscapeProgress = 0;
+    this.grabBiteTimer = 0;
+    this.ui.setGrabPrompt(false, false, 0);
+
+    this.aiming = false;
+    this.mouseAiming = false;
+    this.keyAiming = false;
+    this.gamepadAiming = false;
+    this.aimFocus = 0;
+    this.focusLockCuePlayed = false;
+    this.quickTurnActive = false;
+    this.quickTurnElapsed = 0;
+    this.hitStopTimer = 0;
+    this.smoothTurnVel = 0;
+    this.smoothFwdVel = 0;
+    this.cameraCutGraceTimer = 0;
+    this.cameraCutLockedYaw = null;
+    this.cameraCutHeldDir = 0;
+    this.cameraShake = 0;
+    this.cameraFovKick = 0;
+    this.callSetAimFocus(false, 0, false);
+    this.world.setAimLaser(false);
+
     this.currentRoom = room;
     this.playerX = x;
     this.playerZ = z;
     this.playerYaw = yaw;
-    this.grabbedBy = null;
-    this.grabEscapeProgress = 0;
     this.turnStepAccum = 0;
     this.currentFloorSurface = this.getFloorSurfaceAt(x, z);
     this.playerBody.setNextKinematicTranslation({ x, y: 0.92, z });
@@ -1248,6 +1445,7 @@ export class BarilocheGame {
     this.world.coldBreath.clear();
     this.activeCameraId = '';
     this.updateFixedCamera(true);
+    this.syncPlayerVisuals(0, 0.016, false, false);
     this.updateFireplaceAudio(0);
     this.vintageRadio.update(this.playerX, this.playerZ, this.currentRoom, this.screen, this.camera);
     this.syncHud();
@@ -1307,6 +1505,10 @@ export class BarilocheGame {
         return;
       }
       this.hp = 100;
+      if (item.type === 'mixed_herb') {
+        // Double Andean herbal poultice grants brief aim-steadying & bite-resilience fortitude
+        this.herbFortitudeTimer = 12.0;
+      }
       this.inventory.removeItem(item.id);
       this.audio.playSfx('pickup');
       this.ui.showBanner(t.bannerUsedHealFull(ITEM_TEXT[this.lang][item.type].name), 2.4);
@@ -1496,7 +1698,15 @@ export class BarilocheGame {
 
   private tryShoot(): void {
     const t = getUI(this.lang);
-    if (this.transitionTimer > 0 || this.fireCooldown > 0 || this.reloadTimer > 0 || this.grabbedBy) return;
+    if (
+      this.transitionTimer > 0 ||
+      this.fireCooldown > 0 ||
+      this.reloadTimer > 0 ||
+      this.grabbedBy ||
+      this.quickTurnActive
+    ) {
+      return;
+    }
     if (this.magAmmo <= 0) {
       this.audio.playSfx('empty_click');
       this.ui.showBanner(
@@ -1507,15 +1717,26 @@ export class BarilocheGame {
       return;
     }
 
-    this.magAmmo -= 1;
-    this.fireCooldown = 0.32;
-    this.muzzleTimer = 0.08;
-    this.recoilKick = 1.0;
-    this.audio.playSfx('pistol_shot', { volume: 1.35, jitter: 0.04 });
-    navigator.vibrate?.(18);
+    const focus = this.aiming ? this.aimFocus : 0;
+    const isFullFocus = focus >= FOCUS_READY_THRESHOLD;
 
-    const fx = Math.sin(this.playerYaw);
-    const fz = Math.cos(this.playerYaw);
+    this.magAmmo -= 1;
+    this.fireCooldown = 0.31;
+    this.muzzleTimer = 0.085;
+    this.recoilKick = isFullFocus ? 1.15 : 0.95;
+    // Firing disrupts focus slightly (RE2-style: pause ~0.72s between shots to re-lock full focus)
+    this.aimFocus = this.aiming ? Math.min(this.aimFocus, 0.14) : 0;
+    this.focusLockCuePlayed = false;
+    this.lastHitCrit = false;
+
+    this.audio.playSfx('pistol_shot', { volume: 1.35, jitter: 0.04 });
+    navigator.vibrate?.(isFullFocus ? 24 : 16);
+
+    // Unfocused hip-fire carries noticeable panic spread; aiming narrows it to pinpoint at full focus
+    const spreadRad = this.aiming ? (1 - focus) * 0.055 : 0.12;
+    const shotYaw = this.playerYaw + (Math.random() - 0.5) * spreadRad;
+    const fx = Math.sin(shotYaw);
+    const fz = Math.cos(shotYaw);
 
     // Muzzle start point for crisp bullet tracer
     if (this.world.playerRig.muzzleTip) {
@@ -1529,11 +1750,51 @@ export class BarilocheGame {
       const target = hit.enemy;
       // Snap player cleanly toward locked target for tactile classic feedback
       this.playerYaw = Math.atan2(target.x - this.playerX, target.z - this.playerZ);
-      this.tmpLaserEnd.set(target.x, 1.24, target.z);
+
+      // Compute RE2-style Focus Aim damage & critical headshot chance
+      let baseDmg = this.aiming
+        ? isFullFocus
+          ? 32 + (hit.dist < 4.8 ? 6 : 0)
+          : 22 + Math.round(focus * 9) + (hit.dist < 4.5 ? 5 : 0)
+        : 20 + (hit.dist < 4.0 ? 4 : 0);
+
+      const critChance = isFullFocus
+        ? hit.dist <= 6.2
+          ? 0.85
+          : 0.68
+        : this.aiming
+        ? 0.06 + focus * 0.22
+        : 0.05;
+      const isCrit = Math.random() < critChance;
+      if (isCrit) {
+        baseDmg = Math.round(baseDmg * 2.15);
+      }
+
+      const hitY = isCrit ? 1.52 : 1.24;
+      this.tmpLaserEnd.set(target.x, hitY, target.z);
       this.world.showBulletTracer(this.tmpLaserStart, this.tmpLaserEnd);
 
-      const dmg = 26 + (hit.dist < 4.5 ? 8 : 0);
-      this.damageEnemy(target, dmg, 0.45);
+      this.lastHitCrit = isCrit;
+      const kb = isCrit ? 0.85 : isFullFocus ? 0.58 : 0.36;
+      this.damageEnemy(target, baseDmg, kb, {
+        isCrit,
+        guaranteedStagger: isFullFocus || isCrit,
+        hitY,
+      });
+
+      if (isCrit) {
+        // Crisp RE2 critical headshot punch: hit-stop, stronger camera kick, visceral audio & UI flash
+        this.hitStopTimer = 0.068;
+        this.cameraShake = Math.max(this.cameraShake, 0.42);
+        this.cameraFovKick = Math.max(this.cameraFovKick, 1.45);
+        this.vintageRadio.playCue('critical_hit');
+        this.callTriggerCritFlash(!target.alive);
+        this.score += target.alive ? 40 : 65;
+        navigator.vibrate?.([20, 25, 35]);
+      } else {
+        this.cameraShake = Math.max(this.cameraShake, isFullFocus ? 0.24 : 0.17);
+        this.cameraFovKick = Math.max(this.cameraFovKick, 0.72);
+      }
     } else {
       // Miss: trace to wall/cover and emit impact sparks
       const wallDist = this.raycastRoomDistance(this.playerX, this.playerZ, fx, fz, 13.0);
@@ -1544,45 +1805,120 @@ export class BarilocheGame {
       );
       this.world.showBulletTracer(this.tmpLaserStart, this.tmpLaserEnd);
       this.world.spawnSparkBurst(this.tmpLaserEnd.x, this.tmpLaserEnd.y, this.tmpLaserEnd.z);
+      this.cameraShake = Math.max(this.cameraShake, 0.16);
+      this.cameraFovKick = Math.max(this.cameraFovKick, 0.55);
     }
 
     this.syncHud();
   }
 
-  private damageEnemy(z: EnemyEntity, dmg: number, knockback: number): void {
-    z.hp -= dmg;
-    z.hitFlashTimer = 0.14;
-    this.world.spawnBloodBurst(z.x, 1.25, z.z);
-    this.audio.playSfx('zombie_hit', { jitter: 0.08 });
+  private damageEnemy(
+    z: EnemyEntity,
+    dmg: number,
+    knockback: number,
+    opts: {
+      isCrit?: boolean;
+      guaranteedStagger?: boolean;
+      staggerDuration?: number;
+      hitY?: number;
+      isMelee?: boolean;
+    } = {}
+  ): void {
+    const meta = this.getEnemyMeta(z.def.id);
+    const isGuest = z.def.variant === 'guest';
+    const isDirector = z.def.id === 'z_study_1';
+    const hitY = opts.hitY ?? 1.25;
 
-    // Push zombie back slightly along shot/shove direction
+    // Winter Tourists wear thick ski parkas that soften unfocused body shots (headshots bypass it!)
+    const effectiveDmg =
+      isGuest && !opts.isCrit && !opts.guaranteedStagger && !opts.isMelee
+        ? Math.max(1, Math.round(dmg * 0.88))
+        : dmg;
+
+    z.hp -= effectiveDmg;
+    z.hitFlashTimer = opts.isCrit ? 0.22 : 0.14;
+
+    // Stronger multi-burst crimson blood mist on Focus-Aim headshots & dagger stabs
+    this.world.spawnBloodBurst(z.x, hitY, z.z);
+    if (opts.isCrit || (opts.isMelee && effectiveDmg >= 40)) {
+      this.world.spawnBloodBurst(z.x + 0.12, hitY + 0.08, z.z - 0.09);
+      this.world.spawnBloodBurst(z.x - 0.11, hitY - 0.05, z.z + 0.10);
+    }
+    this.audio.playSfx('zombie_hit', {
+      volume: opts.isCrit ? 1.15 : 0.92,
+      rate: opts.isCrit ? 1.12 : 1.0,
+      jitter: 0.08,
+    });
+
+    // Push zombie back along shot/shove direction (Winter Tourists are heavier & resist knockback)
+    const effectiveKb = isGuest && !opts.isMelee ? knockback * 0.72 : knockback;
     const dx = z.x - this.playerX;
     const dz = z.z - this.playerZ;
     const len = Math.max(0.01, Math.hypot(dx, dz));
     const room = ROOMS[z.def.room];
     const halfW = room.size[0] * 0.5 - 0.6;
     const halfD = room.size[2] * 0.5 - 0.6;
-    z.x = THREE.MathUtils.clamp(z.x + (dx / len) * knockback, room.center[0] - halfW, room.center[0] + halfW);
-    z.z = THREE.MathUtils.clamp(z.z + (dz / len) * knockback, room.center[2] - halfD, room.center[2] + halfD);
+    z.x = THREE.MathUtils.clamp(
+      z.x + (dx / len) * effectiveKb,
+      room.center[0] - halfW,
+      room.center[0] + halfW
+    );
+    z.z = THREE.MathUtils.clamp(
+      z.z + (dz / len) * effectiveKb,
+      room.center[2] - halfD,
+      room.center[2] + halfD
+    );
 
     if (z.hp <= 0) {
       z.alive = false;
       z.state = 'dead';
       z.deathProgress = 0.01;
       z.deathDir = Math.random() > 0.5 ? 1 : -1;
+      meta.staggerAccum = 0;
+      meta.flinchTimer = 0;
+      meta.lungeTimer = 0;
       this.kills += 1;
       this.score += 150;
       this.syncWindowState();
-    } else {
+      return;
+    }
+
+    // Distinct RE stagger thresholds: Staff stagger readily; heavy Winter Tourists soak 1 unfocused shot
+    meta.staggerAccum += effectiveDmg;
+    meta.lungeTimer = 0;
+    const staggerThreshold = isGuest ? 34 : isDirector ? 28 : 20;
+
+    if (opts.guaranteedStagger || opts.isCrit || meta.staggerAccum >= staggerThreshold) {
+      meta.staggerAccum = 0;
+      meta.flinchTimer = 0;
       z.state = 'stagger';
-      z.staggerTimer = 0.62;
+      z.staggerTimer =
+        opts.staggerDuration ?? (opts.isCrit ? 1.18 : isGuest ? 0.62 : 0.78);
+    } else {
+      // Shrugs through unfocused shot with brief heavy flinch slowdown while staying on the hunt
+      meta.flinchTimer = 0.24;
+      if (z.state === 'idle') z.state = 'chase';
     }
   }
 
   private tryShove(): void {
-    if (this.transitionTimer > 0 || this.shoveCooldown > 0 || this.grabbedBy) return;
-    this.shoveTimer = 0.32;
-    this.shoveCooldown = 0.72;
+    if (
+      this.transitionTimer > 0 ||
+      this.shoveCooldown > 0 ||
+      this.grabbedBy ||
+      this.quickTurnActive
+    ) {
+      return;
+    }
+    // Cancel aiming cleanly so defensive shove always feels snappy in emergencies
+    if (this.aiming) {
+      this.aiming = false;
+      this.aimFocus = 0;
+      this.focusLockCuePlayed = false;
+      this.callSetAimFocus(false, 0, false);
+    }
+    this.shoveTimer = 0.28;
+    this.shoveCooldown = 0.62;
     this.audio.playSfx('shove');
 
     const fx = Math.sin(this.playerYaw);
@@ -1593,16 +1929,24 @@ export class BarilocheGame {
       const dx = z.x - this.playerX;
       const dz = z.z - this.playerZ;
       const dist = Math.hypot(dx, dz);
-      if (dist < 2.2) {
+      if (dist < 2.35) {
         const dot = (dx / Math.max(0.01, dist)) * fx + (dz / Math.max(0.01, dist)) * fz;
-        if (dot > 0.25 || dist < 1.1) {
-          this.damageEnemy(z, 8, 1.35);
-          z.staggerTimer = 1.25;
+        if (dot > 0.18 || dist < 1.25) {
+          const isGuest = z.def.variant === 'guest';
+          this.damageEnemy(z, 9, isGuest ? 1.28 : 1.5, {
+            guaranteedStagger: true,
+            staggerDuration: isGuest ? 1.15 : 1.38,
+            isMelee: true,
+          });
           pushed = true;
         }
       }
     }
-    if (pushed) navigator.vibrate?.(25);
+    if (pushed) {
+      this.hitStopTimer = 0.035;
+      this.cameraShake = Math.max(this.cameraShake, 0.24);
+      navigator.vibrate?.(26);
+    }
   }
 
   private tryBreakFree(): void {
@@ -1612,29 +1956,44 @@ export class BarilocheGame {
 
     // Defensive Dagger instant counter-stab!
     if (this.inventory.consumeOne('dagger')) {
-      this.daggerTimer = 0.48;
+      this.daggerTimer = 0.46;
       this.audio.playSfx('dagger_stab');
-      navigator.vibrate?.(35);
-      this.damageEnemy(z, 48, 1.6);
-      z.staggerTimer = 1.8;
+      this.vintageRadio.playCue('critical_hit');
+      navigator.vibrate?.([25, 20, 40]);
+      this.damageEnemy(z, 52, 1.75, {
+        guaranteedStagger: true,
+        staggerDuration: 2.1,
+        hitY: 1.42,
+        isMelee: true,
+      });
+      this.hitStopTimer = 0.055;
+      this.cameraShake = Math.max(this.cameraShake, 0.40);
+      this.cameraFovKick = Math.max(this.cameraFovKick, 1.15);
+      this.callTriggerCritFlash(!z.alive);
       this.grabbedBy = null;
       this.grabEscapeProgress = 0;
-      this.invulnTimer = 1.1;
+      this.invulnTimer = 1.25;
       this.ui.setGrabPrompt(false, false, 0);
       this.ui.showBanner(t.bannerStabbedDagger, 2.2);
       this.syncHud();
       return;
     }
 
-    // Otherwise mash to shove free
-    this.grabEscapeProgress += 0.34;
-    this.audio.playSfx('shove', { volume: 0.45 });
+    // Otherwise mash to shove free with tactile struggle shake
+    this.grabEscapeProgress += 0.36;
+    this.cameraShake = Math.max(this.cameraShake, 0.14);
+    this.audio.playSfx('shove', { volume: 0.50 });
     if (this.grabEscapeProgress >= 1) {
-      this.damageEnemy(z, 5, 1.3);
-      z.staggerTimer = 1.2;
+      this.damageEnemy(z, 6, 1.38, {
+        guaranteedStagger: true,
+        staggerDuration: 1.25,
+        isMelee: true,
+      });
+      this.hitStopTimer = 0.03;
+      this.cameraShake = Math.max(this.cameraShake, 0.26);
       this.grabbedBy = null;
       this.grabEscapeProgress = 0;
-      this.invulnTimer = 0.9;
+      this.invulnTimer = 1.05;
       this.ui.setGrabPrompt(false, false, 0);
       this.ui.showBanner(t.bannerShovedFree, 1.5);
     }
@@ -1711,7 +2070,7 @@ export class BarilocheGame {
   }
 
   private tryInteract(): void {
-    if (this.transitionTimer > 0) return;
+    if (this.transitionTimer > 0 || this.quickTurnActive) return;
     const t = getUI(this.lang);
 
     // 1. Pickups (highest priority)
@@ -1724,6 +2083,33 @@ export class BarilocheGame {
         this.world.playerRig.triggerInteract();
         this.audio.playSfx('pickup');
         this.ui.showBanner(t.bannerPickedUp(this.getPickupLabel(pk)), 2.4);
+
+        // Contextual Bariloche investigator cues on key items & herb combining
+        if (pk.def.itemType === 'study_key' || pk.def.itemType === 'master_key') {
+          this.vintageRadio.playCue('key_found');
+          if (pk.def.itemType === 'master_key') {
+            this.vintageRadio.playCue('radio_chatter');
+            this.ui.showSubtitle(
+              this.lang === 'es'
+                ? 'Tengo la Llave Maestra del Patio. Hora de volver a la recepción y salir hacia Bariloche.'
+                : 'Got the Courtyard Master Key. Time to get back to the reception hall and warn Bariloche.',
+              4.4
+            );
+          }
+        } else if (
+          pk.def.itemType === 'green_herb' &&
+          !this.showedHerbCombineHint &&
+          this.inventory.hasCombinableHerbs()
+        ) {
+          this.showedHerbCombineHint = true;
+          this.ui.showSubtitle(
+            this.lang === 'es'
+              ? 'Dos Hierbas Verdes Andinas... puedo combinarlas en el Maletín [Tab] para una cura total.'
+              : 'Two Andean Green Herbs... I can combine them in my Attaché Case [Tab] for a full-strength cure.',
+            4.6
+          );
+        }
+
         this.syncHud();
       } else {
         this.ui.showBanner(t.bannerCaseFull, 2.6);
@@ -1758,6 +2144,7 @@ export class BarilocheGame {
         if (this.inventory.hasItemType(door.requiredKey)) {
           this.unlockedDoors.add(door.id);
           this.audio.playSfx('door_open');
+          this.vintageRadio.playCue('key_found');
           this.ui.showBanner(
             t.bannerUnlockedWith(ITEM_TEXT[this.lang][door.requiredKey].name),
             2.4
@@ -1798,9 +2185,20 @@ export class BarilocheGame {
 
   private beginDoorTransition(door: DoorDef): void {
     this.pendingDoor = door;
-    this.transitionTimer = 0.42;
-    this.audio.playSfx('door_open');
-    this.ui.setDoorFade(true);
+    this.transitionTimer = DOOR_TRANSITION_DURATION;
+    this.aiming = false;
+    this.aimFocus = 0;
+    this.focusLockCuePlayed = false;
+    this.quickTurnActive = false;
+    this.callSetAimFocus(false, 0, false);
+    this.world.setAimLaser(false);
+
+    // Classic RE tense door sequence: brass latch click + wooden hinge creak + frosted dark fade w/ room nameplate
+    this.audio.playSfx('door_open', { volume: 0.85 });
+    this.vintageRadio.playCue('door_latch');
+    const destTitle =
+      door.targetRoom !== 'exit' ? ROOM_TITLES[this.lang][door.targetRoom] : undefined;
+    this.callSetDoorFade(true, destTitle);
   }
 
   private triggerVictory(): void {
@@ -1822,7 +2220,8 @@ export class BarilocheGame {
       const currentCam = room.cameras.find((c) => c.id === this.activeCameraId);
       if (currentCam) {
         const [minX, maxX, minZ, maxZ] = currentCam.zone;
-        const pad = 0.35;
+        // Expanded anti-bounce hysteresis during camera-cut grace window prevents zone-seam ping-pong
+        const pad = this.cameraCutGraceTimer > 0 ? 0.78 : 0.38;
         if (
           this.playerX >= minX - pad &&
           this.playerX <= maxX + pad &&
@@ -1847,11 +2246,61 @@ export class BarilocheGame {
       }
     }
     if (!force && chosen.id === this.activeCameraId) return;
+
+    // On live mid-room camera cut, briefly stabilize travel heading so player never walks back across the cut
+    if (!force && this.activeCameraId) {
+      this.cameraCutGraceTimer = 0.42;
+      if (Math.abs(this.smoothFwdVel) > 0.35) {
+        this.cameraCutLockedYaw = this.playerYaw;
+        this.cameraCutHeldDir = Math.sign(this.smoothFwdVel);
+      }
+    }
+
     this.activeCameraId = chosen.id;
-    this.camera.fov = chosen.fov ?? 48;
+    this.cameraBaseFov = chosen.fov ?? 48;
+    this.cameraBasePos.set(chosen.pos[0], chosen.pos[1], chosen.pos[2]);
+    this.cameraBaseLookAt.set(chosen.lookAt[0], chosen.lookAt[1], chosen.lookAt[2]);
+
+    this.camera.fov = this.cameraBaseFov;
     this.camera.updateProjectionMatrix();
-    this.camera.position.set(chosen.pos[0], chosen.pos[1], chosen.pos[2]);
-    this.camera.lookAt(chosen.lookAt[0], chosen.lookAt[1], chosen.lookAt[2]);
+    this.camera.position.copy(this.cameraBasePos);
+    this.camera.lookAt(this.cameraBaseLookAt);
+  }
+
+  private applyCameraTransform(dt: number): void {
+    const prevFovKick = this.cameraFovKick;
+    if (this.cameraShake > 0) {
+      this.cameraShake = Math.max(0, this.cameraShake - dt * 2.8);
+    }
+    if (this.cameraFovKick > 0) {
+      this.cameraFovKick = Math.max(0, this.cameraFovKick - dt * 9.5);
+    }
+
+    if (this.cameraShake > 0.001) {
+      const trauma = this.cameraShake * this.cameraShake;
+      const t = this.elapsedPlaySec * 46;
+      const ox = Math.sin(t * 1.13) * 0.085 * trauma;
+      const oy = Math.cos(t * 1.47) * 0.065 * trauma;
+      const oz = Math.sin(t * 0.89 + 1.2) * 0.055 * trauma;
+      this.camera.position.set(
+        this.cameraBasePos.x + ox,
+        this.cameraBasePos.y + oy,
+        this.cameraBasePos.z + oz
+      );
+      this.camera.lookAt(
+        this.cameraBaseLookAt.x + ox * 0.45,
+        this.cameraBaseLookAt.y + oy * 0.65,
+        this.cameraBaseLookAt.z + oz * 0.45
+      );
+    } else {
+      this.camera.position.copy(this.cameraBasePos);
+      this.camera.lookAt(this.cameraBaseLookAt);
+    }
+
+    if (prevFovKick > 0.001 || this.cameraFovKick > 0.001) {
+      this.camera.fov = this.cameraBaseFov + this.cameraFovKick;
+      this.camera.updateProjectionMatrix();
+    }
   }
 
   private pollHardwareGamepad(): { mx: number; mz: number; sprint: boolean } {
@@ -1865,6 +2314,7 @@ export class BarilocheGame {
         this.gamepadAiming = false;
         this.updateAimingState();
       }
+      this.lastGamepadQuickTurn = false;
       return { mx, mz, sprint };
     }
 
@@ -1875,6 +2325,12 @@ export class BarilocheGame {
     if (gp.buttons[12]?.pressed) mz = -1;
     if (gp.buttons[13]?.pressed) mz = 1;
     sprint = Boolean(gp.buttons[4]?.pressed || gp.buttons[10]?.pressed);
+
+    const quickTurnNow = Boolean(gp.buttons[11]?.pressed || (mz > 0.65 && sprint));
+    if (quickTurnNow && !this.lastGamepadQuickTurn) {
+      this.tryQuickTurn();
+    }
+    this.lastGamepadQuickTurn = quickTurnNow;
 
     const aimNow = Boolean(gp.buttons[6]?.pressed);
     if (aimNow !== this.gamepadAiming) {
@@ -1924,6 +2380,42 @@ export class BarilocheGame {
     return { mx, mz, sprint };
   }
 
+  private onRoomEnteredFirstTime(room: RoomId): void {
+    const hasThreats = this.world.enemies.some((e) => e.alive && e.def.room === room);
+    if (hasThreats) {
+      this.vintageRadio.playCue('enter_danger');
+    }
+
+    if (this.visitedRooms.has(room)) return;
+    this.visitedRooms.add(room);
+
+    // Contextual Bariloche Gendarmería investigator radio/monologue cues on first wing entry
+    if (room === 'west_corridor') {
+      this.vintageRadio.playCue('radio_chatter');
+      this.ui.showSubtitle(
+        this.lang === 'es'
+          ? 'Estática pura en el VHF... Hay movimiento al fondo del pasillo oeste. Apuntá firme.'
+          : 'Pure static on the VHF... Movement down the West Corridor. Keep your aim steady.',
+        4.6
+      );
+    } else if (room === 'dining_hall') {
+      this.ui.showSubtitle(
+        this.lang === 'es'
+          ? 'El comedor quedó congelado a mitad de la cena. La llave del estudio tiene que estar por acá.'
+          : 'Dinner ended in panic. The Manager’s Study Key should be somewhere in this hall.',
+        4.4
+      );
+    } else if (room === 'study') {
+      this.vintageRadio.playCue('radio_chatter');
+      this.ui.showSubtitle(
+        this.lang === 'es'
+          ? 'El despacho de Belgrano... No estoy solo acá adentro.'
+          : 'Director Belgrano’s study... I’m not alone in here.',
+        4.2
+      );
+    }
+  }
+
   stepSim(dt: number): void {
     this.ui.tick(dt, this.hp, this.screen);
 
@@ -1938,40 +2430,77 @@ export class BarilocheGame {
     }
 
     this.elapsedPlaySec += dt;
+
+    // Brief tactile hit-stop on critical headshots, dagger counters, and heavy shoves
+    if (this.hitStopTimer > 0) {
+      this.hitStopTimer -= dt;
+      this.world.tickVfx(dt * 0.25, this.elapsedPlaySec);
+      if (this.muzzleTimer > 0) {
+        this.muzzleTimer -= dt;
+        this.world.muzzleLight.intensity = this.muzzleTimer > 0 ? 28 : 0;
+      }
+      this.applyCameraTransform(dt);
+      this.syncWindowState();
+      return;
+    }
+
     this.world.tickVfx(dt, this.elapsedPlaySec);
 
-    // Handle doorway transition fade
+    // Handle classic Resident Evil tense doorway transition (dark pause -> swap & latch -> reveal)
     if (this.transitionTimer > 0) {
       this.transitionTimer -= dt;
-      if (this.transitionTimer <= 0.2 && this.pendingDoor) {
+      if (this.transitionTimer <= DOOR_SWAP_AT && this.pendingDoor) {
         const door = this.pendingDoor;
         this.pendingDoor = null;
         if (door.targetRoom !== 'exit') {
           this.placePlayer(door.targetSpawn[0], door.targetSpawn[2], door.targetYaw, door.targetRoom);
+          this.vintageRadio.playCue('door_close');
           this.saveCheckpoint(true);
+          this.onRoomEnteredFirstTime(door.targetRoom);
         }
       }
       if (this.transitionTimer <= 0) {
-        this.ui.setDoorFade(false);
+        this.callSetDoorFade(false);
       }
+      this.syncWindowState();
       return;
     }
 
     this.updateFireplaceAudio(dt);
     this.vintageRadio.update(this.playerX, this.playerZ, this.currentRoom, this.screen, this.camera);
 
-    // Cooldowns & subtle hotel wooden creaks
+    // Cooldowns, fortitude & subtle hotel wooden creaks
     if (this.fireCooldown > 0) this.fireCooldown -= dt;
     if (this.shoveTimer > 0) this.shoveTimer -= dt;
     if (this.shoveCooldown > 0) this.shoveCooldown -= dt;
     if (this.daggerTimer > 0) this.daggerTimer -= dt;
     if (this.invulnTimer > 0) this.invulnTimer -= dt;
+    if (this.quickTurnCooldown > 0) this.quickTurnCooldown -= dt;
+    if (this.cameraCutGraceTimer > 0) {
+      this.cameraCutGraceTimer -= dt;
+      if (this.cameraCutGraceTimer <= 0) {
+        this.cameraCutLockedYaw = null;
+        this.cameraCutHeldDir = 0;
+      }
+    }
+    if (this.herbFortitudeTimer > 0) this.herbFortitudeTimer = Math.max(0, this.herbFortitudeTimer - dt);
     if (this.recoilKick > 0) this.recoilKick = Math.max(0, this.recoilKick - dt * 5.2);
 
     this.creakTimer -= dt;
     if (this.creakTimer <= 0) {
       this.creakTimer = 7.5 + Math.random() * 9.5;
       this.playSpatialCreak();
+    }
+
+    // Classic RE DANGER heartbeat audio pulse when critically injured
+    if (this.hp > 0 && this.hp < 35) {
+      this.dangerHeartbeatTimer -= dt;
+      if (this.dangerHeartbeatTimer <= 0) {
+        this.dangerHeartbeatTimer = this.hp < 20 ? 0.92 : 1.32;
+        this.vintageRadio.playCue('low_health');
+      }
+    } else {
+      this.dangerHeartbeatTimer = 0.65;
     }
 
     if (this.muzzleTimer > 0) {
@@ -1983,6 +2512,8 @@ export class BarilocheGame {
 
     if (this.reloadTimer > 0) {
       this.reloadTimer -= dt;
+      this.aimFocus = 0;
+      this.focusLockCuePlayed = false;
       if (this.reloadTimer <= 0) {
         const loaded = this.reloadInstant();
         if (loaded > 0) {
@@ -1991,13 +2522,15 @@ export class BarilocheGame {
       }
     }
 
-    // Grabbed state
+    // Grabbed state (variant-distinct bite cadence & damage)
     if (this.grabbedBy) {
       if (!this.grabbedBy.alive || this.grabbedBy.def.room !== this.currentRoom) {
         this.grabbedBy = null;
         this.grabEscapeProgress = 0;
         this.ui.setGrabPrompt(false, false, 0);
       } else {
+        this.aimFocus = 0;
+        this.focusLockCuePlayed = false;
         this.grabEscapeProgress = Math.max(0, this.grabEscapeProgress - dt * 0.14);
         this.grabBiteTimer -= dt;
         this.ui.setGrabPrompt(
@@ -2006,15 +2539,16 @@ export class BarilocheGame {
           this.grabEscapeProgress
         );
         if (this.grabBiteTimer <= 0) {
-          this.grabBiteTimer = 1.05;
-          this.applyPlayerDamage(14);
+          const isGuest = this.grabbedBy.def.variant === 'guest';
+          this.grabBiteTimer = isGuest ? 1.12 : 0.95;
+          this.applyPlayerDamage(isGuest ? 16 : 13);
         }
       }
     } else {
       this.ui.setGrabPrompt(false, false, 0);
     }
 
-    // Player movement (disabled while grabbed)
+    // Player movement, 180° Quick-Turn, Focus Aim & camera-cut continuity (disabled while grabbed)
     let movedSpeed = 0;
     let actualSpeed = 0;
     let isSprinting = false;
@@ -2031,66 +2565,139 @@ export class BarilocheGame {
       const ix = Math.max(-1, Math.min(1, (right ? 1 : 0) - (left ? 1 : 0) + gp.mx));
       const iy = Math.max(-1, Math.min(1, (down ? 1 : 0) - (up ? 1 : 0) + gp.mz));
 
-      let moveX = 0;
-      let moveZ = 0;
-
-      // Classic tank controls: A/D or Left/Right rotates in place; W/S or Up/Down moves forward/back
-      const turnSpeed = 2.65;
-      this.playerYaw -= ix * turnSpeed * dt;
-
-      // Gentle survival-horror auto-aim lock while holding Aim without manual turning
-      if (this.aiming && Math.abs(ix) < 0.08) {
-        const fx = Math.sin(this.playerYaw);
-        const fz = Math.cos(this.playerYaw);
-        const lock = this.findAimTarget(fx, fz, 11.5);
-        if (lock) {
-          const targetYaw = Math.atan2(lock.enemy.x - this.playerX, lock.enemy.z - this.playerZ);
-          let diff = targetYaw - this.playerYaw;
-          while (diff > Math.PI) diff -= Math.PI * 2;
-          while (diff < -Math.PI) diff += Math.PI * 2;
-          this.playerYaw += diff * Math.min(1, dt * 8.5);
-        }
-      }
-
-      if (!this.aiming) {
-        const fwd = -iy;
-        isMovingBack = fwd < -0.05;
-        const speed = fwd > 0 ? (sprint ? 4.2 : 2.85) : 1.75;
-        moveX = Math.sin(this.playerYaw) * fwd * speed;
-        moveZ = Math.cos(this.playerYaw) * fwd * speed;
-      }
-
-      movedSpeed = Math.hypot(moveX, moveZ);
-      if (movedSpeed > 0.05) {
-        this.charController.computeColliderMovement(this.playerCollider, {
-          x: moveX * dt,
-          y: 0,
-          z: moveZ * dt,
-        });
-        const corr = this.charController.computedMovement();
-        this.playerX += corr.x;
-        this.playerZ += corr.z;
-        actualSpeed = Math.hypot(corr.x, corr.z) / Math.max(dt, 1e-4);
-        this.playerBody.setNextKinematicTranslation({ x: this.playerX, y: 0.92, z: this.playerZ });
-        this.world.physicsWorld.step();
-        this.turnStepAccum = 0;
-      } else if (Math.abs(ix) > 0.15) {
-        // Subtle boot pivot scuff when turning in place on the current floor surface
-        this.turnStepAccum += Math.abs(ix) * dt;
-        if (this.turnStepAccum >= 0.42) {
-          this.turnStepAccum = 0;
+      if (this.quickTurnActive) {
+        // Smooth rapid 180° Quick-Turn with cubic ease-in-out
+        this.quickTurnElapsed += dt;
+        const u = Math.min(1, this.quickTurnElapsed / QUICK_TURN_DURATION);
+        const eased = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+        this.playerYaw = this.quickTurnStartYaw + Math.PI * eased;
+        if (u >= 0.65 && !this.quickTurnMidStepPlayed) {
+          this.quickTurnMidStepPlayed = true;
           this.playFootstep('pivot');
         }
+        if (u >= 1) {
+          this.quickTurnActive = false;
+          this.playerYaw = Math.atan2(Math.sin(this.playerYaw), Math.cos(this.playerYaw));
+          this.smoothTurnVel = 0;
+          this.updateAimingState();
+        }
+        this.smoothFwdVel *= Math.max(0, 1 - dt * 16);
       } else {
-        this.turnStepAccum = Math.min(this.turnStepAccum, 0.18);
+        // Classic tank controls with smooth acceleration and tighter aiming precision
+        const maxTurnSpeed = this.aiming ? 2.05 : 2.75;
+        // Soften unintended micro-turn right across a camera cut unless player is deliberately turning hard
+        const cutTurnScale =
+          this.cameraCutGraceTimer > 0.16 && Math.abs(ix) < 0.5 ? 0.55 : 1.0;
+        const targetTurnVel = -ix * maxTurnSpeed * cutTurnScale;
+        this.smoothTurnVel += (targetTurnVel - this.smoothTurnVel) * Math.min(1, dt * 18);
+        this.playerYaw += this.smoothTurnVel * dt;
+
+        // Gentle survival-horror auto-aim lock while holding Aim without manual turning
+        if (this.aiming && Math.abs(ix) < 0.08) {
+          const fx = Math.sin(this.playerYaw);
+          const fz = Math.cos(this.playerYaw);
+          const lock = this.findAimTarget(fx, fz, 11.5);
+          if (lock) {
+            const targetYaw = Math.atan2(lock.enemy.x - this.playerX, lock.enemy.z - this.playerZ);
+            let diff = targetYaw - this.playerYaw;
+            while (diff > Math.PI) diff -= Math.PI * 2;
+            while (diff < -Math.PI) diff += Math.PI * 2;
+            this.playerYaw += diff * Math.min(1, dt * 8.5);
+          }
+        }
+
+        // RE2-style Focus Aim build-up (~0.85s steady aim -> high-crit headshot + guaranteed stagger)
+        if (this.aiming && this.reloadTimer <= 0 && this.daggerTimer <= 0) {
+          if (Math.abs(ix) > 0.12) {
+            this.aimFocus = Math.max(0, this.aimFocus - dt * 1.15);
+            if (this.aimFocus < FOCUS_READY_THRESHOLD - 0.1) {
+              this.focusLockCuePlayed = false;
+            }
+          } else if (this.fireCooldown <= 0.10) {
+            const rate = (this.herbFortitudeTimer > 0 ? 1.25 : 1.0) / FOCUS_AIM_DURATION;
+            this.aimFocus = Math.min(1, this.aimFocus + dt * rate);
+            if (this.aimFocus >= FOCUS_READY_THRESHOLD && !this.focusLockCuePlayed) {
+              this.focusLockCuePlayed = true;
+              this.vintageRadio.playCue('focus_lock');
+            }
+          }
+        } else {
+          this.aimFocus = 0;
+          this.focusLockCuePlayed = false;
+        }
+
+        let moveX = 0;
+        let moveZ = 0;
+
+        if (!this.aiming) {
+          const fwd = -iy;
+          isMovingBack = fwd < -0.05;
+          const targetSpd =
+            Math.abs(fwd) > 0.05
+              ? fwd * (fwd > 0 ? (sprint ? 4.25 : 2.85) : 1.75)
+              : 0;
+          const accel = Math.abs(targetSpd) > Math.abs(this.smoothFwdVel) ? 16 : 20;
+          this.smoothFwdVel += (targetSpd - this.smoothFwdVel) * Math.min(1, dt * accel);
+          if (Math.abs(this.smoothFwdVel) < 0.03 && targetSpd === 0) {
+            this.smoothFwdVel = 0;
+          }
+
+          // Maintain movement vector cleanly across fixed-camera angle cuts so player doesn't veer back
+          let moveYaw = this.playerYaw;
+          if (this.cameraCutLockedYaw !== null) {
+            if (
+              Math.abs(fwd) < 0.05 ||
+              Math.abs(ix) > 0.45 ||
+              (this.cameraCutHeldDir !== 0 && Math.sign(fwd) !== this.cameraCutHeldDir)
+            ) {
+              this.cameraCutLockedYaw = null;
+              this.cameraCutHeldDir = 0;
+            } else {
+              moveYaw = this.cameraCutLockedYaw;
+            }
+          }
+
+          moveX = Math.sin(moveYaw) * this.smoothFwdVel;
+          moveZ = Math.cos(moveYaw) * this.smoothFwdVel;
+        } else {
+          this.smoothFwdVel = 0;
+          this.cameraCutLockedYaw = null;
+          this.cameraCutHeldDir = 0;
+        }
+
+        movedSpeed = Math.hypot(moveX, moveZ);
+        if (movedSpeed > 0.05) {
+          this.charController.computeColliderMovement(this.playerCollider, {
+            x: moveX * dt,
+            y: 0,
+            z: moveZ * dt,
+          });
+          const corr = this.charController.computedMovement();
+          this.playerX += corr.x;
+          this.playerZ += corr.z;
+          actualSpeed = Math.hypot(corr.x, corr.z) / Math.max(dt, 1e-4);
+          this.playerBody.setNextKinematicTranslation({ x: this.playerX, y: 0.92, z: this.playerZ });
+          this.world.physicsWorld.step();
+          this.turnStepAccum = 0;
+        } else if (Math.abs(ix) > 0.15) {
+          // Subtle boot pivot scuff when turning in place on the current floor surface
+          this.turnStepAccum += Math.abs(ix) * dt;
+          if (this.turnStepAccum >= 0.42) {
+            this.turnStepAccum = 0;
+            this.playFootstep('pivot');
+          }
+        } else {
+          this.turnStepAccum = Math.min(this.turnStepAccum, 0.18);
+        }
       }
     }
 
     // Track current floor surface under player (hard stone/wood vs rug/carpet)
     this.currentFloorSurface = this.getFloorSurfaceAt(this.playerX, this.playerZ);
 
-    // Update fixed camera angle for current room
+    // Update fixed camera angle for current room + apply tactile recoil/impact camera shake
     this.updateFixedCamera(false);
+    this.applyCameraTransform(dt);
 
     // Update 3D-projected floating interact badge (priority: pickup -> diary page -> door -> env object)
     if (!this.grabbedBy) {
@@ -2142,7 +2749,7 @@ export class BarilocheGame {
     // Update zombies in active room
     this.updateEnemies(dt);
 
-    // Sync player 3D skeletal rig + flashlight + aim laser, then fire stride-synced Foley footsteps
+    // Sync player 3D skeletal rig + flashlight + aim laser/focus reticle, then fire stride-synced Foley footsteps
     this.syncPlayerVisuals(movedSpeed, dt, isSprinting, isMovingBack);
     if (actualSpeed > 0.15) {
       const stepIdx = Math.floor((this.walkCycle + 0.55) / Math.PI);
@@ -2155,12 +2762,17 @@ export class BarilocheGame {
   }
 
   private applyPlayerDamage(amount: number): void {
-    this.hp = Math.max(0, this.hp - amount);
+    const mitigated =
+      this.herbFortitudeTimer > 0 ? Math.max(1, Math.round(amount * 0.75)) : amount;
+    this.hp = Math.max(0, this.hp - mitigated);
+    this.cameraShake = Math.max(this.cameraShake, 0.55);
+    this.callTriggerDamagePulse(this.hp < 35 ? 1.0 : 0.85);
     this.audio.playSfx('player_hurt');
     navigator.vibrate?.(45);
     if (this.hp <= 0) {
       this.grabbedBy = null;
       this.ui.setGrabPrompt(false, false, 0);
+      this.callSetAimFocus(false, 0, false);
       this.setScreen('gameover');
     }
   }
@@ -2230,7 +2842,14 @@ export class BarilocheGame {
         continue;
       }
 
+      const meta = this.getEnemyMeta(z.def.id);
+      const isStaff = z.def.variant === 'staff';
       if (z.attackCooldown > 0) z.attackCooldown -= dt;
+      if (meta.flinchTimer > 0) meta.flinchTimer = Math.max(0, meta.flinchTimer - dt);
+      if (meta.lungeTimer > 0) meta.lungeTimer = Math.max(0, meta.lungeTimer - dt);
+      if (meta.lungeCooldown > 0) meta.lungeCooldown = Math.max(0, meta.lungeCooldown - dt);
+      // Gradually bleed accumulated stagger poise if player stops firing
+      if (meta.staggerAccum > 0) meta.staggerAccum = Math.max(0, meta.staggerAccum - dt * 6.5);
 
       let moving = false;
       const isGrabbing = this.grabbedBy === z;
@@ -2242,38 +2861,95 @@ export class BarilocheGame {
         const dx = this.playerX - z.x;
         const dz = this.playerZ - z.z;
         const dist = Math.hypot(dx, dz);
+        const awarenessDist = isStaff ? 9.5 : 8.0;
 
-        if (z.state === 'idle' && dist < 8.5) {
+        if (z.state === 'idle' && dist < awarenessDist) {
           z.state = 'chase';
-          this.audio.playSfx('zombie_groan', { volume: 0.55, jitter: 0.14 });
+          this.audio.playSfx('zombie_groan', {
+            volume: 0.55,
+            rate: isStaff ? 1.08 : 0.90,
+            jitter: 0.14,
+          });
         }
 
         if (z.state === 'chase') {
           z.groanTimer -= dt;
-          if (z.groanTimer <= 0 && dist < 8.0) {
-            z.groanTimer = 4.5 + Math.random() * 4.5;
-            this.audio.playSfx('zombie_groan', { volume: 0.42, jitter: 0.18 });
+          if (z.groanTimer <= 0 && dist < 8.5) {
+            z.groanTimer = (isStaff ? 4.0 : 5.2) + Math.random() * 4.0;
+            this.audio.playSfx('zombie_groan', {
+              volume: 0.42,
+              rate: isStaff ? 1.06 : 0.88,
+              jitter: 0.16,
+            });
           }
 
           const targetYaw = Math.atan2(dx, dz);
           let diff = targetYaw - z.yaw;
           while (diff > Math.PI) diff -= Math.PI * 2;
           while (diff < -Math.PI) diff += Math.PI * 2;
-          z.yaw += diff * Math.min(1, dt * 4.5);
+          z.yaw += diff * Math.min(1, dt * (isStaff ? 5.4 : 3.6));
+
+          // Hotel Staff: faster hallway stalker with brief aggressive close-range lunge
+          if (
+            isStaff &&
+            !isGrabbing &&
+            dist < 2.85 &&
+            dist > 1.05 &&
+            Math.abs(diff) < 0.65 &&
+            meta.lungeCooldown <= 0 &&
+            meta.flinchTimer <= 0
+          ) {
+            meta.lungeTimer = 0.55;
+            meta.lungeCooldown = 3.2;
+            this.audio.playSfx('zombie_groan', { volume: 0.68, rate: 1.22, jitter: 0.08 });
+          }
 
           if (dist > 0.92 && !isGrabbing) {
-            const spd = 1.25;
-            z.x = THREE.MathUtils.clamp(z.x + (dx / dist) * spd * dt, room.center[0] - halfW, room.center[0] + halfW);
-            z.z = THREE.MathUtils.clamp(z.z + (dz / dist) * spd * dt, room.center[2] - halfD, room.center[2] + halfD);
-            z.walkCycle += dt * 4.6;
+            let spd = isStaff ? (meta.lungeTimer > 0 ? 1.82 : 1.48) : 1.08;
+            if (meta.flinchTimer > 0) {
+              // Winter Tourist shrugs through an unfocused shot with brief heavy momentum drag
+              spd *= 0.36;
+            }
+
+            // Subtle zombie-to-zombie separation so hallway pairs flank rather than stack
+            let sepX = 0;
+            let sepZ = 0;
+            for (const other of this.world.enemies) {
+              if (other === z || !other.alive || other.def.room !== this.currentRoom) continue;
+              const ox = z.x - other.x;
+              const oz = z.z - other.z;
+              const od = Math.hypot(ox, oz);
+              if (od > 0.01 && od < 0.95) {
+                const push = (0.95 - od) * 1.1;
+                sepX += (ox / od) * push;
+                sepZ += (oz / od) * push;
+              }
+            }
+
+            z.x = THREE.MathUtils.clamp(
+              z.x + ((dx / dist) * spd + sepX) * dt,
+              room.center[0] - halfW,
+              room.center[0] + halfW
+            );
+            z.z = THREE.MathUtils.clamp(
+              z.z + ((dz / dist) * spd + sepZ) * dt,
+              room.center[2] - halfD,
+              room.center[2] + halfD
+            );
+            z.walkCycle += dt * (isStaff ? (meta.lungeTimer > 0 ? 6.6 : 5.4) : 3.8);
             moving = true;
           } else if (!this.grabbedBy && this.invulnTimer <= 0 && z.attackCooldown <= 0) {
             // Grab player!
             this.grabbedBy = z;
             this.grabEscapeProgress = 0;
-            this.grabBiteTimer = 0.75;
+            this.grabBiteTimer = isStaff ? 0.68 : 0.80;
             z.attackCooldown = 2.0;
-            this.audio.playSfx('zombie_groan', { volume: 0.85, rate: 1.15 });
+            this.cameraShake = Math.max(this.cameraShake, 0.34);
+            this.callTriggerDamagePulse(0.45);
+            this.audio.playSfx('zombie_groan', {
+              volume: 0.85,
+              rate: isStaff ? 1.18 : 0.94,
+            });
           }
         }
       }
@@ -2470,25 +3146,42 @@ export class BarilocheGame {
       flashTargetPos: this.world.flashlightTarget.position,
     });
 
-    // Tactical crimson laser sight while aiming
+    // Tactical crimson laser sight & 3D-projected RE2 Focus-Aim reticle while aiming
     if (
       this.aiming &&
       this.screen === 'playing' &&
       !this.grabbedBy &&
+      !this.quickTurnActive &&
       this.reloadTimer <= 0 &&
       this.daggerTimer <= 0
     ) {
       const target = this.findAimTarget(fx, fz, 13.0);
+      const isFocused = this.aimFocus >= FOCUS_READY_THRESHOLD;
       if (target) {
-        this.tmpLaserEnd.set(target.enemy.x, 1.24, target.enemy.z);
+        // Elevate laser dot smoothly from chest to head height as Focus Aim tightens
+        const aimY = THREE.MathUtils.lerp(1.24, 1.52, Math.max(0, (this.aimFocus - 0.5) * 2));
+        this.tmpLaserEnd.set(target.enemy.x, aimY, target.enemy.z);
         this.world.setAimLaser(true, this.tmpMuzzlePos, this.tmpLaserEnd, true);
       } else {
         const d = this.raycastRoomDistance(this.playerX, this.playerZ, fx, fz, 13.0);
         this.tmpLaserEnd.set(this.playerX + fx * d, this.tmpMuzzlePos.y, this.playerZ + fz * d);
-        this.world.setAimLaser(true, this.tmpMuzzlePos, this.tmpLaserEnd, false);
+        this.world.setAimLaser(true, this.tmpMuzzlePos, this.tmpLaserEnd, isFocused);
       }
+
+      // Project target / laser point to screen coordinates for the tightening Focus-Aim reticle
+      this.tmpAimProj.copy(this.tmpLaserEnd).project(this.camera);
+      let sx: number | undefined;
+      let sy: number | undefined;
+      if (this.tmpAimProj.z >= -1 && this.tmpAimProj.z <= 1) {
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        sx = THREE.MathUtils.clamp((this.tmpAimProj.x * 0.5 + 0.5) * vw, 44, Math.max(44, vw - 44));
+        sy = THREE.MathUtils.clamp((-this.tmpAimProj.y * 0.5 + 0.5) * vh, 56, Math.max(56, vh - 56));
+      }
+      this.callSetAimFocus(true, this.aimFocus, Boolean(target), sx, sy);
     } else {
       this.world.setAimLaser(false);
+      this.callSetAimFocus(false, 0, false);
     }
   }
 
@@ -2531,6 +3224,11 @@ export class BarilocheGame {
         yaw: Math.round(this.playerYaw * 100) / 100,
       },
       zombiesAlive: this.world.enemies.filter((e) => e.alive).length,
+      aimFocus: Math.round(this.aimFocus * 1000) / 1000,
+      focusReady: this.aimFocus >= FOCUS_READY_THRESHOLD,
+      quickTurning: this.quickTurnActive,
+      activeCameraId: this.activeCameraId,
+      lastHitCrit: this.lastHitCrit,
     };
   }
 
@@ -2552,6 +3250,11 @@ export class BarilocheGame {
         totalDiaries: DIARY_PAGES.length,
         player: { x: this.playerX, y: 0, z: this.playerZ, yaw: this.playerYaw },
         zombiesAlive: this.world.enemies.length,
+        aimFocus: 0,
+        focusReady: false,
+        quickTurning: false,
+        activeCameraId: this.activeCameraId,
+        lastHitCrit: false,
       },
       sim: (seconds: number) => {
         const steps = Math.max(1, Math.round(seconds * 60));

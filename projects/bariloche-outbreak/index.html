@@ -21,18 +21,28 @@
   <div id="game-root">
     <canvas id="game-canvas"></canvas>
     <div id="vignette-overlay" aria-hidden="true"></div>
-    <div id="door-fade" aria-hidden="true"></div>
+    <div id="damage-vignette" aria-hidden="true"></div>
+    <div id="door-fade" aria-hidden="true">
+      <div class="door-fade-vignette"></div>
+      <div class="door-fade-plate">
+        <div class="door-fade-crest"></div>
+        <div id="door-fade-eyebrow" class="door-fade-eyebrow">HOTEL NAHUEL HUAPI</div>
+        <div id="door-fade-room" class="door-fade-room"></div>
+        <div class="door-fade-rule"></div>
+      </div>
+    </div>
 
     <!-- Title Screen Overlay (PS2-era survival horror menu over live 3D Reception Lobby) -->
     <section id="title-screen" class="overlay-screen title-ps2 active" role="dialog" aria-label="Bariloche Outbreak">
       <div class="title-crt-scanlines" aria-hidden="true"></div>
+      <div class="title-crt-sweep" aria-hidden="true"></div>
       <div class="title-film-grain" aria-hidden="true"></div>
       <div class="title-blood-haze" aria-hidden="true"></div>
 
       <div class="title-ps2-frame">
         <div class="title-tape-bar" aria-hidden="true">
           <span class="tape-rec"><span class="tape-dot"></span>REC</span>
-          <span class="tape-meta">15 JUL · 03:50 · -11°C · CAM-01 LOBBY</span>
+          <span id="title-tape-meta" class="tape-meta">15 JUL · 03:50:00 · -11°C · CAM-01 LOBBY</span>
         </div>
 
         <div class="title-panel">
@@ -58,7 +68,7 @@
         </div>
 
         <div class="title-controls-hint" id="title-controls-hint">
-          <span>W/S Moverse</span> · <span>A/D Girar</span> · <span>Shift Correr</span> · <span>Clic Der. / J Apuntar</span> · <span>Clic Izq. / Espacio Disparar</span> · <span>R Recargar</span> · <span>Q Empujar</span> · <span>E Interactuar</span> · <span>Tab / I Maletín</span>
+          <span>W/S Moverse</span> · <span>A/D Girar</span> · <span>Shift Correr</span> · <span>F / S+Shift Giro 180°</span> · <span>Clic Der. / J Enfoque</span> · <span>Clic Izq. / Espacio Disparar</span> · <span>R Recargar</span> · <span>Q Empujar</span> · <span>E Interactuar</span> · <span>Tab / I Maletín</span>
         </div>
       </div>
     </section>
@@ -99,6 +109,16 @@
         <span id="interact-prompt-text" class="interact-mini-label"></span>
       </button>
 
+      <!-- 3D-Projected RE2-Style Focus Aim Reticle -->
+      <div id="focus-reticle" class="focus-reticle hidden" aria-hidden="true">
+        <span class="reticle-bracket tl"></span>
+        <span class="reticle-bracket tr"></span>
+        <span class="reticle-bracket bl"></span>
+        <span class="reticle-bracket br"></span>
+        <span class="reticle-core"></span>
+        <span id="focus-reticle-tag" class="reticle-tag"></span>
+      </div>
+
       <!-- Emergency Grab Prompt (only shown while grabbed by an infected attacker) -->
       <div class="hud-center-prompts">
         <div id="grab-prompt" class="grab-prompt hidden">
@@ -110,24 +130,36 @@
 
       <!-- Bottom HUD: ECG Monitor & Weapon Telemetry -->
       <div class="hud-bottom">
-        <div class="ecg-card" id="hud-ecg-card">
-          <canvas id="hud-ecg-canvas" width="150" height="44"></canvas>
+        <div class="ecg-card" id="hud-ecg-card" data-state="fine">
+          <div class="ecg-screen-bezel">
+            <canvas id="hud-ecg-canvas" width="164" height="46"></canvas>
+            <div class="ecg-crt-scan" aria-hidden="true"></div>
+          </div>
           <div class="ecg-meta">
             <span id="hud-ecg-status" class="ecg-status fine">FINE</span>
+            <span id="hud-ecg-bpm" class="ecg-bpm">64 BPM</span>
             <span id="hud-hp-num" class="ecg-hp">100%</span>
           </div>
         </div>
 
-        <div class="weapon-card">
-          <div class="weapon-row">
-            <span class="weapon-name">9MM SERVICE PISTOL</span>
-            <span id="hud-ammo-status" class="ammo-status hidden">RELOAD [R]</span>
+        <div class="weapon-hud-stack">
+          <div id="hud-focus-pill" class="hud-focus-pill hidden" aria-hidden="true">
+            <span class="focus-pill-dot"></span>
+            <span id="hud-focus-label" class="focus-pill-label">FOCUSING</span>
+            <span class="focus-pill-track"><span id="hud-focus-fill" class="focus-pill-fill"></span></span>
           </div>
-          <div class="ammo-row">
-            <span id="hud-ammo-mag" class="ammo-mag">12</span>
-            <span class="ammo-sep">/</span>
-            <span id="hud-ammo-reserve" class="ammo-reserve">18</span>
-            <span id="hud-dagger-badge" class="dagger-badge hidden">DAGGER READY</span>
+          <div class="weapon-card" id="hud-weapon-card">
+            <div class="weapon-row">
+              <span class="weapon-name">9MM SERVICE PISTOL</span>
+              <span id="hud-ammo-status" class="ammo-status hidden">RELOAD [R]</span>
+            </div>
+            <div class="ammo-row">
+              <span id="hud-ammo-mag" class="ammo-mag">12</span>
+              <span class="ammo-sep">/</span>
+              <span id="hud-ammo-reserve" class="ammo-reserve">18</span>
+              <span id="hud-dagger-badge" class="dagger-badge hidden">DAGGER READY</span>
+            </div>
+            <div id="hud-ammo-pips" class="ammo-pips" aria-hidden="true"></div>
           </div>
         </div>
       </div>
@@ -136,6 +168,11 @@
     <!-- Attaché Case Grid Inventory & Case Files Overlay -->
     <section id="inventory-modal" class="overlay-screen hidden" role="dialog" aria-label="Attaché Case Inventory">
       <div class="inventory-shell">
+        <div class="inv-case-latch" aria-hidden="true">
+          <span class="case-clasp"></span>
+          <span id="inv-latch-code" class="case-latch-code">GENDARMERÍA NACIONAL · MALETÍN TÁCTICO</span>
+          <span class="case-clasp"></span>
+        </div>
         <header class="inv-header">
           <div>
             <h2>ATTACHÉ CASE</h2>
@@ -145,8 +182,11 @@
             <button id="btn-inv-tab-gear" class="inv-tab-btn active" role="tab" aria-selected="true">GEAR (6×4)</button>
             <button id="btn-inv-tab-files" class="inv-tab-btn" role="tab" aria-selected="false">DIARY FILES (0/6)</button>
           </div>
-          <div class="inv-ecg-wrap">
-            <canvas id="inv-ecg-canvas" width="170" height="46"></canvas>
+          <div class="inv-ecg-wrap" id="inv-ecg-wrap" data-state="fine">
+            <div class="ecg-screen-bezel inv-ecg-bezel">
+              <canvas id="inv-ecg-canvas" width="170" height="46"></canvas>
+              <div class="ecg-crt-scan" aria-hidden="true"></div>
+            </div>
             <span id="inv-ecg-status" class="ecg-status fine">CONDITION: FINE</span>
           </div>
           <button id="btn-inv-close" class="btn-secondary">CLOSE [TAB]</button>
@@ -154,13 +194,21 @@
 
         <div id="inv-gear-panel" class="inv-body">
           <div class="inv-grid-column">
-            <div id="inv-grid" class="inv-grid" aria-label="6 by 4 Inventory Grid"></div>
+            <div class="inv-grid-frame">
+              <div id="inv-grid" class="inv-grid" aria-label="6 by 4 Inventory Grid"></div>
+            </div>
             <div id="inv-mode-hint" class="inv-mode-hint">Select an item to inspect or rearrange.</div>
           </div>
 
           <aside class="inv-inspector">
-            <div id="inv-item-title" class="inv-item-title">No Item Selected</div>
-            <div id="inv-item-meta" class="inv-item-meta">Grid capacity: 6 × 4 slots</div>
+            <div class="inv-inspector-head">
+              <div id="inv-inspector-art" class="inv-inspector-art" aria-hidden="true"></div>
+              <div class="inv-inspector-titles">
+                <span id="inv-item-badge" class="inv-item-badge cat-empty">CASE SLOT</span>
+                <div id="inv-item-title" class="inv-item-title">No Item Selected</div>
+                <div id="inv-item-meta" class="inv-item-meta">Grid capacity: 6 × 4 slots</div>
+              </div>
+            </div>
             <p id="inv-item-desc" class="inv-item-desc">
               Click any item in your attaché case to equip, use, combine herbs or ammunition, or rearrange slots.
             </p>
@@ -177,6 +225,7 @@
         <div id="inv-files-panel" class="inv-files-body hidden">
           <div id="inv-files-list" class="inv-files-list" aria-label="Collected Diary Pages"></div>
           <article class="inv-file-reader">
+            <div class="paper-stamp" aria-hidden="true">ARCHIVO #04-BRC</div>
             <div id="inv-file-eyebrow" class="note-eyebrow">CASE FILES · BARILOCHE OUTBREAK</div>
             <h3 id="inv-file-title" class="inv-file-title">No Diary Page Selected</h3>
             <div id="inv-file-meta" class="inv-file-meta">Search hotel rooms for glowing pages and hotel logs.</div>
@@ -189,6 +238,7 @@
     <!-- Readable Diary Page Overlay (in-world pickup/read) -->
     <section id="note-modal" class="overlay-screen hidden" role="dialog" aria-label="Diary Page">
       <div class="note-card">
+        <div class="paper-stamp" aria-hidden="true">ARCHIVO #04-BRC</div>
         <div id="note-eyebrow" class="note-eyebrow">CASE FILE · PAGE 1 OF 6</div>
         <h2 id="note-title" class="note-title">Front Desk Night Ledger</h2>
         <div id="note-meta" class="note-meta">14 July · Grand Reception</div>
@@ -205,7 +255,7 @@
       <div class="modal-card">
         <h2>INVESTIGATION PAUSED</h2>
         <p class="settings-note">
-          W/S (Up/Down) move forward or back · A/D (Left/Right) rotate in place · Shift sprint · Right-Click / J aim · Left-Click / Space fire · R reload · Q shove / dagger counter · E interact · Tab / I attaché case &amp; diary files · Esc / P pause.
+          W/S (Up/Down) move forward or back · A/D (Left/Right) rotate · Shift sprint · F or S+Shift 180° quick-turn · Hold Right-Click / J steady to Focus Aim (crit headshot) · Left-Click / Space fire · R reload · Q shove / dagger counter · E interact · Tab / I attaché case &amp; diary files · Esc / P pause.
         </p>
         <div class="modal-actions">
           <button id="btn-resume" class="btn-primary">RESUME</button>

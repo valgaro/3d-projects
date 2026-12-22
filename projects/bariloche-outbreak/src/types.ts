@@ -169,6 +169,11 @@ export interface GameHandle {
     totalDiaries: number;
     player: { x: number; y: number; z: number; yaw: number };
     zombiesAlive: number;
+    aimFocus?: number;
+    focusReady?: boolean;
+    quickTurning?: boolean;
+    activeCameraId?: string;
+    lastHitCrit?: boolean;
   };
   sim(seconds: number): void;
   pause(): void;

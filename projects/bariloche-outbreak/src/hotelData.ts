@@ -28,15 +28,15 @@ export const ROOMS: Record<RoomId, RoomDef> = {
     cameras: [
       {
         id: 'lobby_main',
-        pos: [4.6, 3.2, 5.1],
-        lookAt: [-0.8, 1.05, -1.6],
+        pos: [4.75, 3.25, 5.05],
+        lookAt: [-0.85, 1.05, -1.65],
         fov: 50,
         zone: [-7, 7, -1.0, 6.2],
       },
       {
         id: 'lobby_desk',
-        pos: [-5.5, 3.1, -4.6],
-        lookAt: [0.6, 1.1, 0.2],
+        pos: [5.35, 3.1, -4.85],
+        lookAt: [-1.45, 1.0, -1.35],
         fov: 50,
         zone: [-7, 7, -6.2, -1.0],
       },
@@ -46,9 +46,9 @@ export const ROOMS: Record<RoomId, RoomDef> = {
       { name: 'ReceptionDesk', pos: [0, 0, -3.7], rotY: 0, collider: [2.2, 0.6, 0.65] },
       // Grand stone fireplace on north-west wall
       { name: 'Fireplace', pos: [-5.6, 0, -2.5], rotY: Math.PI / 2, collider: [0.65, 1.5, 1.65] },
-      // Timber & stone alpine columns framing the lobby perimeter cleanly
-      { name: 'Pillar', pos: [-4.9, 0, 2.8], collider: [0.38, 2.2, 0.38] },
-      { name: 'Pillar', pos: [4.9, 0, -1.8], collider: [0.38, 2.2, 0.38] },
+      // Timber & stone alpine columns tucked cleanly against perimeter corners (zero camera occlusion)
+      { name: 'Pillar', pos: [-6.1, 0, 3.6], collider: [0.36, 2.2, 0.36] },
+      { name: 'Pillar', pos: [6.1, 0, -2.4], collider: [0.36, 2.2, 0.36] },
       // Side table near east entrance
       { name: 'SideTable', pos: [4.8, 0, -4.4], rotY: 0, collider: [0.58, 0.5, 0.36] },
       { name: 'WoodenChair', pos: [-4.2, 0, -1.0], rotY: 0.6, collider: [0.3, 0.5, 0.3] },
@@ -69,15 +69,15 @@ export const ROOMS: Record<RoomId, RoomDef> = {
     cameras: [
       {
         id: 'west_east_end',
-        pos: [-16.0, 2.8, 2.3],
-        lookAt: [-23.5, 1.1, -0.3],
+        pos: [-15.85, 2.85, 2.15],
+        lookAt: [-23.8, 1.08, -0.2],
         fov: 50,
         zone: [-22.5, -14.5, -3.5, 3.5],
       },
       {
         id: 'west_far_end',
-        pos: [-28.0, 2.7, -2.2],
-        lookAt: [-21.0, 1.1, 0.3],
+        pos: [-28.15, 2.8, -2.1],
+        lookAt: [-20.5, 1.08, 0.2],
         fov: 50,
         zone: [-29.5, -22.5, -3.5, 3.5],
       },
@@ -85,8 +85,9 @@ export const ROOMS: Record<RoomId, RoomDef> = {
     props: [
       { name: 'SideTable', pos: [-20.5, 0, -2.4], rotY: 0, collider: [0.58, 0.5, 0.36] },
       { name: 'SideTable', pos: [-25.5, 0, 2.4], rotY: Math.PI, collider: [0.58, 0.5, 0.36] },
-      { name: 'Pillar', pos: [-19.2, 0, 2.5], collider: [0.38, 2.1, 0.38] },
-      { name: 'Pillar', pos: [-24.8, 0, -2.5], collider: [0.38, 2.1, 0.38] },
+      // Structural pilasters seated flush against corridor walls so foreground camera sightlines stay 100% clear
+      { name: 'Pillar', pos: [-22.6, 0, 2.95], collider: [0.34, 2.1, 0.28] },
+      { name: 'Pillar', pos: [-24.6, 0, -2.95], collider: [0.34, 2.1, 0.28] },
     ],
     sconces: [
       { pos: [-18.5, 2.35, -3.05], rotY: 0 },
@@ -103,8 +104,8 @@ export const ROOMS: Record<RoomId, RoomDef> = {
     cameras: [
       {
         id: 'dining_entry',
-        pos: [-16.6, 3.2, -15.2],
-        lookAt: [-23.0, 1.0, -21.5],
+        pos: [-16.35, 3.25, -15.1],
+        lookAt: [-22.8, 1.0, -21.2],
         fov: 50,
         zone: [-29, -15, -20.5, -13.5],
       },
@@ -139,22 +140,23 @@ export const ROOMS: Record<RoomId, RoomDef> = {
     cameras: [
       {
         id: 'east_west_end',
-        pos: [16.2, 2.9, 2.6],
-        lookAt: [23.8, 1.1, -0.4],
+        pos: [16.1, 2.95, 2.55],
+        lookAt: [23.8, 1.08, -0.45],
         fov: 50,
         zone: [14.5, 22.0, -4.0, 4.0],
       },
       {
         id: 'east_far_end',
-        pos: [27.8, 2.9, -2.5],
-        lookAt: [21.0, 1.1, 0.3],
+        pos: [28.0, 2.95, 2.45],
+        lookAt: [21.0, 1.08, -0.5],
         fov: 50,
         zone: [22.0, 29.5, -4.0, 4.0],
       },
     ],
     props: [
-      { name: 'Pillar', pos: [19.5, 0, -2.6], collider: [0.38, 2.1, 0.38] },
-      { name: 'Pillar', pos: [24.5, 0, -2.6], collider: [0.38, 2.1, 0.38] },
+      // Flush architectural pilasters along north wall (frames Founders' Portrait & Study door with zero occlusion)
+      { name: 'Pillar', pos: [19.8, 0, -3.28], collider: [0.34, 2.1, 0.28] },
+      { name: 'Pillar', pos: [24.4, 0, -3.28], collider: [0.34, 2.1, 0.28] },
       { name: 'SideTable', pos: [22.0, 0, 2.7], rotY: Math.PI, collider: [0.58, 0.5, 0.36] },
       { name: 'WoodenChair', pos: [26.8, 0, 2.2], rotY: -2.4, collider: [0.28, 0.5, 0.28] },
     ],
@@ -173,9 +175,9 @@ export const ROOMS: Record<RoomId, RoomDef> = {
     cameras: [
       {
         id: 'study_main',
-        pos: [17.4, 3.0, -16.0],
-        lookAt: [23.0, 1.0, -21.8],
-        fov: 48,
+        pos: [17.35, 3.05, -15.9],
+        lookAt: [22.6, 1.02, -21.2],
+        fov: 50,
         zone: [16, 28, -26, -14],
       },
     ],
@@ -551,8 +553,8 @@ export const ENV_INTERACTABLES: EnvInteractableDef[] = [
   {
     id: 'env_lobby_pillar',
     room: 'lobby',
-    pos: [-4.9, 0, 2.8],
-    radius: 1.8,
+    pos: [-6.1, 0, 3.6],
+    radius: 1.9,
     prompt: 'Examine Cypress Column',
     comments: [
       'Deep, frantic scratch marks scored into the varnished timber right at shoulder height.',

@@ -1,7 +1,7 @@
 import { DIARY_PAGES } from './hotelData';
-import { DIARY_TEXT_ES, getUI, ITEM_TEXT, type Lang } from './i18n';
+import { DIARY_TEXT_ES, getUI, ITEM_CODE, ITEM_TEXT, type Lang } from './i18n';
 import { GRID_COLS, GRID_ROWS, GridInventory, ITEM_CATALOG } from './inventory';
-import type { DiaryPageDef, InventoryItem, ScreenState } from './types';
+import type { DiaryPageDef, InventoryItem, ItemType, ScreenState } from './types';
 
 export interface UICallbacks {
   onStartNew: () => void;
@@ -23,13 +23,103 @@ export interface UICallbacks {
   onUiClick: () => void;
 }
 
+const MAG_CAPACITY = 12;
+
+type EcgState = 'fine' | 'caution' | 'danger';
+
+const ECG_TARGETS: Record<EcgState, { r: number; g: number; b: number; bpm: number; cycles: number }> = {
+  fine: { r: 52, g: 211, b: 153, bpm: 64, cycles: 1.45 },
+  caution: { r: 245, g: 158, b: 11, bpm: 98, cycles: 2.0 },
+  danger: { r: 239, g: 68, b: 68, bpm: 138, cycles: 2.65 },
+};
+
+function getItemSvg(type: ItemType): string {
+  switch (type) {
+    case 'pistol':
+      return `<svg viewBox="0 0 64 44" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M9 12H53V19H46L44 21H29L25 36H15L18 22H11L9 19V12Z" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+        <path d="M13 12V9H17V12M48 12V10H52V12" stroke="currentColor" stroke-width="1.8"/>
+        <path d="M29 21H37L35 27H27.5" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+        <path d="M16 15.5H48" stroke="currentColor" stroke-width="1.3" stroke-opacity="0.7"/>
+        <path d="M19 25L17.5 33" stroke="currentColor" stroke-width="1.5" stroke-opacity="0.6"/>
+      </svg>`;
+    case 'ammo_9mm':
+      return `<svg viewBox="0 0 64 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <rect x="6" y="7" width="32" height="22" rx="1.5" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="2"/>
+        <path d="M6 14H38" stroke="currentColor" stroke-width="1.4" stroke-opacity="0.75"/>
+        <path d="M12 20H24M12 24H20" stroke="currentColor" stroke-width="1.5" stroke-opacity="0.8"/>
+        <path d="M44 14C44 10.5 45.8 8 47 8C48.2 8 50 10.5 50 14V28H44V14Z" fill="currentColor" fill-opacity="0.28" stroke="currentColor" stroke-width="1.8"/>
+        <path d="M53 14C53 10.5 54.8 8 56 8C57.2 8 59 10.5 59 14V28H53V14Z" fill="currentColor" fill-opacity="0.28" stroke="currentColor" stroke-width="1.8"/>
+        <path d="M43 28H51M52 28H60" stroke="currentColor" stroke-width="2"/>
+      </svg>`;
+    case 'dagger':
+      return `<svg viewBox="0 0 36 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M18 5L24 19L22 41H14L12 19L18 5Z" fill="currentColor" fill-opacity="0.24" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+        <path d="M18 11V39" stroke="currentColor" stroke-width="1.4" stroke-opacity="0.75"/>
+        <path d="M8 41H28V45H8V41Z" fill="currentColor" fill-opacity="0.45" stroke="currentColor" stroke-width="1.6"/>
+        <path d="M15 45H21V56L18 59L15 56V45Z" fill="currentColor" fill-opacity="0.25" stroke="currentColor" stroke-width="1.8"/>
+      </svg>`;
+    case 'first_aid':
+      return `<svg viewBox="0 0 36 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <rect x="13" y="7" width="10" height="7" rx="1" stroke="currentColor" stroke-width="1.8"/>
+        <path d="M11 18L13 14H23L25 18V55C25 56.6 23.6 58 22 58H14C12.4 58 11 56.6 11 55V18Z" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="2"/>
+        <path d="M18 27V43M13 35H23" stroke="currentColor" stroke-width="2.6" stroke-linecap="square"/>
+        <path d="M11 22H25M11 49H25" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.55"/>
+      </svg>`;
+    case 'green_herb':
+      return `<svg viewBox="0 0 44 44" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M22 36C22 25 22 14 22 8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        <path d="M22 29C14 28 9 22 9 14C15 14 20 18 22 25" fill="currentColor" fill-opacity="0.25" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+        <path d="M22 29C30 28 35 22 35 14C29 14 24 18 22 25" fill="currentColor" fill-opacity="0.25" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+        <path d="M22 20C18 15 18 9 22 6C26 9 26 15 22 20Z" fill="currentColor" fill-opacity="0.32" stroke="currentColor" stroke-width="1.8"/>
+      </svg>`;
+    case 'mixed_herb':
+      return `<svg viewBox="0 0 44 44" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M14 35C10 27 11 16 22 9C33 16 34 27 30 35H14Z" fill="currentColor" fill-opacity="0.24" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/>
+        <path d="M22 16V30M15 23H29" stroke="currentColor" stroke-width="2.4" stroke-linecap="square"/>
+        <circle cx="22" cy="9" r="2.2" fill="currentColor"/>
+      </svg>`;
+    case 'study_key':
+      return `<svg viewBox="0 0 44 44" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <circle cx="15" cy="17" r="7.5" fill="currentColor" fill-opacity="0.2" stroke="currentColor" stroke-width="2.2"/>
+        <circle cx="15" cy="17" r="2.5" stroke="currentColor" stroke-width="1.5"/>
+        <path d="M20.5 22.5L35 37M28 30L32 26M32 34L36 30" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+      </svg>`;
+    case 'master_key':
+      return `<svg viewBox="0 0 44 44" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M8 14L14 10L17 15L22 9L27 15L30 10L36 14L31 21H13L8 14Z" fill="currentColor" fill-opacity="0.28" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+        <path d="M22 21V38M22 31H29M22 36H27" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+        <circle cx="22" cy="16.5" r="2" fill="currentColor"/>
+      </svg>`;
+  }
+}
+
+function getItemCategory(type: ItemType, lang: Lang): { label: string; cls: string } {
+  const t = getUI(lang);
+  switch (type) {
+    case 'pistol':
+      return { label: t.catWeapon, cls: 'cat-weapon' };
+    case 'ammo_9mm':
+      return { label: t.catAmmo, cls: 'cat-ammo' };
+    case 'dagger':
+      return { label: t.catDefense, cls: 'cat-defense' };
+    case 'first_aid':
+    case 'green_herb':
+    case 'mixed_herb':
+      return { label: t.catMedical, cls: 'cat-medical' };
+    case 'study_key':
+    case 'master_key':
+      return { label: t.catKey, cls: 'cat-key' };
+  }
+}
+
 export class GameUI {
   private cb: UICallbacks;
   private lang: Lang = 'en';
   private isReady = false;
   private isMuted = false;
 
-  // Screens
+  // Screens & atmospheric overlays
   private titleScreen = document.getElementById('title-screen')!;
   private hud = document.getElementById('hud')!;
   private invModal = document.getElementById('inventory-modal')!;
@@ -38,9 +128,13 @@ export class GameUI {
   private gameOverModal = document.getElementById('gameover-modal')!;
   private victoryModal = document.getElementById('victory-modal')!;
   private vignette = document.getElementById('vignette-overlay')!;
+  private damageVignette = document.getElementById('damage-vignette');
   private doorFade = document.getElementById('door-fade')!;
+  private doorFadeEyebrow = document.getElementById('door-fade-eyebrow');
+  private doorFadeRoom = document.getElementById('door-fade-room');
 
   // Title controls
+  private titleTapeMeta = document.getElementById('title-tape-meta');
   private titleEyebrow = document.querySelector('#title-screen .title-eyebrow')!;
   private titleSubtitle = document.querySelector('#title-screen .title-subtitle')!;
   private btnStart = document.getElementById('btn-start') as HTMLButtonElement;
@@ -59,6 +153,11 @@ export class GameUI {
   private checkpointToastText = document.getElementById('checkpoint-toast-text')!;
   private interactPrompt = document.getElementById('interact-prompt')!;
   private interactPromptText = document.getElementById('interact-prompt-text')!;
+  private focusReticle = document.getElementById('focus-reticle');
+  private focusReticleTag = document.getElementById('focus-reticle-tag');
+  private focusPill = document.getElementById('hud-focus-pill');
+  private focusPillLabel = document.getElementById('hud-focus-label');
+  private focusPillFill = document.getElementById('hud-focus-fill');
   private statusBanner = document.getElementById('status-banner')!;
   private subtitleBox = document.getElementById('protagonist-subtitle')!;
   private subtitleSpeaker = document.querySelector('#protagonist-subtitle .subtitle-speaker')!;
@@ -67,20 +166,26 @@ export class GameUI {
   private grabPromptTitle = document.getElementById('grab-prompt-title')!;
   private grabPromptAction = document.getElementById('grab-prompt-action')!;
   private grabBarFill = document.getElementById('grab-bar-fill')!;
+  private weaponCardEl = document.getElementById('hud-weapon-card');
   private weaponNameEl = document.querySelector('.weapon-name')!;
   private ammoMagEl = document.getElementById('hud-ammo-mag')!;
   private ammoReserveEl = document.getElementById('hud-ammo-reserve')!;
   private ammoStatusEl = document.getElementById('hud-ammo-status')!;
+  private ammoPipsEl = document.getElementById('hud-ammo-pips');
   private daggerBadge = document.getElementById('hud-dagger-badge')!;
 
-  // ECG canvases
+  // ECG canvases & readouts
+  private hudEcgCard = document.getElementById('hud-ecg-card')!;
+  private invEcgWrap = document.getElementById('inv-ecg-wrap');
   private hudEcgCanvas = document.getElementById('hud-ecg-canvas') as HTMLCanvasElement;
   private invEcgCanvas = document.getElementById('inv-ecg-canvas') as HTMLCanvasElement;
   private hudEcgStatus = document.getElementById('hud-ecg-status')!;
+  private hudEcgBpm = document.getElementById('hud-ecg-bpm');
   private hudHpNum = document.getElementById('hud-hp-num')!;
   private invEcgStatus = document.getElementById('inv-ecg-status')!;
 
   // Inventory elements
+  private invLatchCode = document.getElementById('inv-latch-code');
   private invHeaderTitle = document.querySelector('#inventory-modal .inv-header h2')!;
   private invHeaderSub = document.querySelector('#inventory-modal .inv-sub')!;
   private btnInvClose = document.getElementById('btn-inv-close') as HTMLButtonElement;
@@ -95,6 +200,8 @@ export class GameUI {
   private invFileContent = document.getElementById('inv-file-content')!;
   private invGridEl = document.getElementById('inv-grid')!;
   private invModeHint = document.getElementById('inv-mode-hint')!;
+  private invInspectorArt = document.getElementById('inv-inspector-art');
+  private invItemBadge = document.getElementById('inv-item-badge');
   private invTitleEl = document.getElementById('inv-item-title')!;
   private invMetaEl = document.getElementById('inv-item-meta')!;
   private invDescEl = document.getElementById('inv-item-desc')!;
@@ -105,6 +212,7 @@ export class GameUI {
   private btnInvDiscard = document.getElementById('btn-inv-discard') as HTMLButtonElement;
 
   // Note modal elements
+  private paperStamps = Array.from(document.querySelectorAll('.paper-stamp'));
   private noteEyebrow = document.getElementById('note-eyebrow')!;
   private noteTitle = document.getElementById('note-title')!;
   private noteMeta = document.getElementById('note-meta')!;
@@ -135,20 +243,55 @@ export class GameUI {
   private invTab: 'gear' | 'files' = 'gear';
   private selectedDiaryId: string | null = null;
   private activeNote: DiaryPageDef | null = null;
-  private ecgPhase = 0;
   private statusTimer = 0;
   private subtitleTimer = 0;
   private checkpointTimer = 0;
 
+  // Diegetic ECG & blood-vignette telemetry
+  private ecgSweep = 0.72; // Start partway across sweep so first frame has a rich glowing trail
+  private ecgBeatPhase = 0;
+  private ecgColor = { r: 52, g: 211, b: 153 };
+  private ecgBpm = 64;
+  private ecgSpike = 0;
+  private damageFlash = 0;
+  private lastHp = 100;
+  private lastRoomTitle = '';
+  private titleClockSec = 0;
+  private lastTitleSecShown = -1;
+
+  // Focus-aim & crit flash state
+  private aimActive = false;
+  private aimFocus = 0;
+  private aimLocked = false;
+  private aimHasScreenPos = false;
+  private critFlashTimer = 0;
+  private critFlashIsKill = false;
+
+  // Magazine pip cache
+  private ammoPips: HTMLSpanElement[] = [];
+
   private lastInventory: GridInventory | null = null;
-  private lastMagAmmo = 12;
+  private lastMagAmmo = MAG_CAPACITY;
   private lastCollectedDiaries: Set<string> = new Set();
 
   constructor(cb: UICallbacks, initialLang: Lang = 'es') {
     this.cb = cb;
     this.lang = initialLang;
+    this.initAmmoPips();
     this.bindEvents();
     this.applyStaticTranslations();
+  }
+
+  private initAmmoPips(): void {
+    if (!this.ammoPipsEl) return;
+    this.ammoPipsEl.innerHTML = '';
+    this.ammoPips = [];
+    for (let i = 0; i < MAG_CAPACITY; i++) {
+      const pip = document.createElement('span');
+      pip.className = 'ammo-pip loaded';
+      this.ammoPipsEl.appendChild(pip);
+      this.ammoPips.push(pip);
+    }
   }
 
   setLanguage(lang: Lang): void {
@@ -175,6 +318,10 @@ export class GameUI {
     const coarse = window.matchMedia?.('(pointer: coarse)').matches;
     this.titleHint.innerHTML = coarse ? t.controlsTouchHtml : t.controlsDesktopHtml;
 
+    if (this.doorFadeEyebrow) {
+      this.doorFadeEyebrow.textContent = t.doorFadeEyebrow;
+    }
+
     this.btnHudInv.textContent = t.hudCaseBtn;
     this.btnHudPause.textContent = t.hudMenuBtn;
     this.btnHudLang.textContent = t.langButtonLabel;
@@ -184,11 +331,20 @@ export class GameUI {
     this.daggerBadge.textContent = t.daggerReady;
     this.subtitleSpeaker.textContent = t.speakerGendarme;
 
+    if (this.invLatchCode) {
+      this.invLatchCode.textContent = t.caseLatchCode;
+    }
+    for (const stamp of this.paperStamps) {
+      stamp.textContent = t.paperStamp;
+    }
+
     this.invHeaderTitle.textContent = t.invHeader;
     this.invHeaderSub.textContent = t.invSub;
     this.btnTabGear.textContent = t.invTabGear;
     this.btnTabFiles.textContent = t.invTabFiles(this.lastCollectedDiaries.size, DIARY_PAGES.length);
     this.btnInvClose.textContent = t.invClose;
+    this.btnInvRotate.textContent = t.invRotate;
+    this.btnInvDiscard.textContent = t.invDiscard;
     this.invFileEyebrow.textContent = t.filesEyebrow;
     this.noteSavedHint.textContent = t.noteSavedHint;
     this.btnNoteClose.textContent = t.noteCloseBtn;
@@ -365,6 +521,13 @@ export class GameUI {
     if (screen !== 'note') {
       this.activeNote = null;
     }
+    if (screen !== 'playing') {
+      this.setAimFocus(false, 0, false);
+      if (this.damageVignette) {
+        this.damageVignette.style.setProperty('--blood-edge', '0');
+        this.damageVignette.style.setProperty('--damage-flash', '0');
+      }
+    }
   }
 
   showNote(page: DiaryPageDef): void {
@@ -403,11 +566,28 @@ export class GameUI {
     }
   }
 
-  setDoorFade(active: boolean): void {
-    this.doorFade.classList.toggle('active', active);
+  /** Classic RE dark frosted door transition with optional destination room nameplate. */
+  setDoorFade(active: boolean, roomTitle?: string): void {
+    if (active) {
+      const cleanTitle = roomTitle?.trim() || '';
+      if (this.doorFadeRoom) {
+        this.doorFadeRoom.textContent = cleanTitle;
+      }
+      this.doorFade.classList.toggle('has-room', cleanTitle.length > 0);
+      this.doorFade.classList.add('active');
+    } else {
+      this.doorFade.classList.remove('active');
+    }
   }
 
   setRoomAndObjective(roomTitle: string, objectiveText: string): void {
+    if (roomTitle !== this.lastRoomTitle) {
+      this.lastRoomTitle = roomTitle;
+      this.roomNameEl.classList.remove('room-entered');
+      // Force reflow so room transition highlight replays cleanly
+      void this.roomNameEl.offsetWidth;
+      this.roomNameEl.classList.add('room-entered');
+    }
     this.roomNameEl.textContent = roomTitle;
     this.objectiveEl.textContent = `${getUI(this.lang).objectivePrefix}${objectiveText}`;
   }
@@ -416,6 +596,102 @@ export class GameUI {
     this.isMuted = muted;
     const t = getUI(this.lang);
     this.btnMute.textContent = muted ? t.sfxOff : t.sfxOn;
+  }
+
+  /** Update RE2-style Focus Aim reticle and tactical HUD focus indicator. */
+  setAimFocus(
+    active: boolean,
+    focus: number,
+    lockedOn = false,
+    screenX?: number,
+    screenY?: number
+  ): void {
+    const clampedFocus = Math.max(0, Math.min(1, Number.isFinite(focus) ? focus : 0));
+    this.aimActive = active;
+    this.aimFocus = clampedFocus;
+    this.aimLocked = lockedOn;
+
+    const hasPos =
+      active &&
+      typeof screenX === 'number' &&
+      typeof screenY === 'number' &&
+      Number.isFinite(screenX) &&
+      Number.isFinite(screenY);
+    this.aimHasScreenPos = hasPos;
+
+    if (this.focusReticle && hasPos) {
+      const pad = 28;
+      const cx = Math.max(pad, Math.min(window.innerWidth - pad, screenX!));
+      const cy = Math.max(pad, Math.min(window.innerHeight - pad, screenY!));
+      this.focusReticle.style.left = `${Math.round(cx)}px`;
+      this.focusReticle.style.top = `${Math.round(cy)}px`;
+    }
+
+    this.syncFocusVisuals();
+  }
+
+  /** Trigger immediate crimson blood-edge damage flash + brief ECG waveform spike. */
+  triggerDamagePulse(intensity = 0.85): void {
+    const clamped = Math.max(0.25, Math.min(1.0, intensity));
+    this.damageFlash = Math.min(1.0, Math.max(this.damageFlash, clamped));
+    this.ecgSpike = Math.min(1.25, Math.max(this.ecgSpike, clamped * 1.15));
+  }
+
+  /** Trigger crisp confirmation pulse on Focus-Aim headshot critical hit/kill. */
+  triggerCritFlash(isKill = false): void {
+    this.critFlashTimer = isKill ? 0.54 : 0.38;
+    this.critFlashIsKill = isKill;
+    this.syncFocusVisuals();
+  }
+
+  private syncFocusVisuals(): void {
+    const t = getUI(this.lang);
+    const critReady = this.aimFocus >= 0.96;
+    const critFlashing = this.critFlashTimer > 0;
+    const showPill = this.aimActive || critFlashing;
+
+    if (this.focusPill) {
+      this.focusPill.classList.toggle('hidden', !showPill);
+      this.focusPill.classList.toggle('ready', critReady && this.aimActive);
+      this.focusPill.classList.toggle('locked', this.aimLocked && this.aimActive);
+      this.focusPill.classList.toggle('crit-flash', critFlashing);
+      this.focusPill.classList.toggle('crit-kill', critFlashing && this.critFlashIsKill);
+    }
+
+    if (this.focusPillLabel) {
+      if (critFlashing) {
+        this.focusPillLabel.textContent = this.critFlashIsKill ? t.focusKillHit : t.focusCritHit;
+      } else {
+        this.focusPillLabel.textContent = critReady ? t.focusReady : t.focusAiming;
+      }
+    }
+
+    if (this.focusPillFill) {
+      const pct = critFlashing ? 100 : Math.round(this.aimFocus * 100);
+      this.focusPillFill.style.width = `${pct}%`;
+    }
+
+    if (this.focusReticle) {
+      const showReticle = (this.aimActive && this.aimHasScreenPos) || (critFlashing && this.aimHasScreenPos);
+      this.focusReticle.classList.toggle('hidden', !showReticle);
+      this.focusReticle.classList.toggle('ready', critReady);
+      this.focusReticle.classList.toggle('locked', this.aimLocked);
+      this.focusReticle.classList.toggle('crit-flash', critFlashing);
+      this.focusReticle.classList.toggle('crit-kill', critFlashing && this.critFlashIsKill);
+      // Smoothly tighten bracket spread from 1 (wide) -> 0 (locked tight)
+      const spread = critFlashing ? 0 : Math.pow(1 - this.aimFocus, 0.85);
+      this.focusReticle.style.setProperty('--spread', spread.toFixed(3));
+    }
+
+    if (this.focusReticleTag) {
+      if (critFlashing) {
+        this.focusReticleTag.textContent = this.critFlashIsKill ? t.focusKillHit : t.focusCritHit;
+      } else if (critReady && this.aimLocked) {
+        this.focusReticleTag.textContent = t.focusReady;
+      } else {
+        this.focusReticleTag.textContent = '';
+      }
+    }
   }
 
   updateWeaponHud(
@@ -429,8 +705,23 @@ export class GameUI {
     this.ammoReserveEl.textContent = String(reserveAmmo);
     this.daggerBadge.classList.toggle('hidden', !hasDagger);
 
-    this.ammoMagEl.classList.toggle('empty', magAmmo === 0);
-    this.ammoMagEl.classList.toggle('low', magAmmo > 0 && magAmmo <= 3);
+    const isLow = magAmmo > 0 && magAmmo <= 3;
+    const isEmpty = magAmmo === 0;
+    this.ammoMagEl.classList.toggle('empty', isEmpty);
+    this.ammoMagEl.classList.toggle('low', isLow);
+
+    if (this.weaponCardEl) {
+      this.weaponCardEl.classList.toggle('reloading', isReloading);
+      this.weaponCardEl.classList.toggle('ammo-empty', isEmpty && !isReloading);
+    }
+
+    // Sync 12-round tactile magazine pip strip
+    for (let i = 0; i < this.ammoPips.length; i++) {
+      const pip = this.ammoPips[i];
+      const loaded = i < magAmmo;
+      pip.classList.toggle('loaded', loaded);
+      pip.classList.toggle('low', loaded && isLow);
+    }
 
     if (isReloading) {
       this.ammoStatusEl.textContent = t.ammoReloading;
@@ -519,100 +810,243 @@ export class GameUI {
   }
 
   tick(dt: number, hp: number, screen: ScreenState): void {
+    const safeDt = Math.min(0.1, Math.max(0, dt));
+
+    // Live title-screen security camera timestamp
+    if (screen === 'title' && this.titleTapeMeta) {
+      this.titleClockSec += safeDt;
+      const totalSec = Math.floor(this.titleClockSec);
+      if (totalSec !== this.lastTitleSecShown) {
+        this.lastTitleSecShown = totalSec;
+        const mins = 50 + Math.floor(totalSec / 60);
+        const hrs = 3 + Math.floor(mins / 60);
+        const mm = String(mins % 60).padStart(2, '0');
+        const ss = String(totalSec % 60).padStart(2, '0');
+        const hh = String(hrs % 24).padStart(2, '0');
+        this.titleTapeMeta.textContent = `15 JUL · ${hh}:${mm}:${ss} · -11°C · CAM-01 LOBBY`;
+      }
+    }
+
     if (this.statusTimer > 0) {
-      this.statusTimer -= dt;
+      this.statusTimer -= safeDt;
       if (this.statusTimer <= 0) {
         this.statusBanner.classList.add('hidden');
       }
     }
     if (this.subtitleTimer > 0) {
-      this.subtitleTimer -= dt;
+      this.subtitleTimer -= safeDt;
       if (this.subtitleTimer <= 0) {
         this.subtitleBox.classList.add('hidden');
       }
     }
     if (this.checkpointTimer > 0) {
-      this.checkpointTimer -= dt;
+      this.checkpointTimer -= safeDt;
       if (this.checkpointTimer <= 0) {
         this.checkpointToast.classList.remove('visible');
       }
     }
+    if (this.critFlashTimer > 0) {
+      this.critFlashTimer = Math.max(0, this.critFlashTimer - safeDt);
+      if (this.critFlashTimer === 0) {
+        this.syncFocusVisuals();
+      }
+    }
+
+    // Automatic damage pulse fallback if HP drops during gameplay
+    if (screen === 'playing' && hp < this.lastHp - 0.5 && this.damageFlash < 0.35) {
+      const drop = this.lastHp - hp;
+      this.triggerDamagePulse(Math.min(1.0, 0.48 + drop / 36));
+    }
+    this.lastHp = hp;
+
+    // Decay transient hit flash & ECG shock spike
+    if (this.damageFlash > 0) {
+      this.damageFlash = Math.max(0, this.damageFlash - safeDt * 1.65);
+    }
+    if (this.ecgSpike > 0) {
+      this.ecgSpike = Math.max(0, this.ecgSpike - safeDt * 2.4);
+    }
 
     const t = getUI(this.lang);
-    const state = hp >= 70 ? 'fine' : hp >= 35 ? 'caution' : 'danger';
+    const state: EcgState = hp >= 70 ? 'fine' : hp >= 35 ? 'caution' : 'danger';
+    const target = ECG_TARGETS[state];
     const label = state === 'fine' ? t.condFine : state === 'caution' ? t.condCaution : t.condDanger;
-    const color = state === 'fine' ? '#34d399' : state === 'caution' ? '#f59e0b' : '#ef4444';
-    const speed = state === 'fine' ? 1.15 : state === 'caution' ? 1.75 : 2.55;
 
-    this.ecgPhase = (this.ecgPhase + dt * speed) % 1;
-    this.vignette.classList.toggle('danger', state === 'danger' && screen === 'playing');
+    // Smoothly interpolate monitor phosphor color & heart rate
+    const blend = 1 - Math.exp(-safeDt * 5.2);
+    this.ecgColor.r += (target.r - this.ecgColor.r) * blend;
+    this.ecgColor.g += (target.g - this.ecgColor.g) * blend;
+    this.ecgColor.b += (target.b - this.ecgColor.b) * blend;
+    const targetBpm = target.bpm + this.ecgSpike * 28;
+    this.ecgBpm += (targetBpm - this.ecgBpm) * blend;
 
+    // Advance phosphor sweep & heartbeat pulse
+    const sweepSpeed = state === 'fine' ? 0.38 : state === 'caution' ? 0.52 : 0.72;
+    this.ecgSweep = (this.ecgSweep + safeDt * sweepSpeed) % 1;
+    this.ecgBeatPhase = (this.ecgBeatPhase + safeDt * (this.ecgBpm / 60)) % 1;
+
+    // Update tiered crimson blood-edge vignette
+    const isPlaying = screen === 'playing';
+    this.vignette.classList.toggle('caution', state === 'caution' && isPlaying);
+    this.vignette.classList.toggle('danger', state === 'danger' && isPlaying);
+
+    if (this.damageVignette) {
+      let bloodEdge = 0;
+      if (isPlaying) {
+        if (hp < 35) {
+          // Heartbeat-synced arterial pulse in Danger
+          const beatPulse = Math.pow(Math.max(0, Math.sin(this.ecgBeatPhase * Math.PI * 2)), 4);
+          const severity = Math.min(1, (35 - Math.max(0, hp)) / 35);
+          bloodEdge = 0.44 + severity * 0.2 + beatPulse * 0.22;
+        } else if (hp < 70) {
+          const severity = (70 - hp) / 35;
+          bloodEdge = 0.1 + severity * 0.24;
+        }
+      }
+      this.damageVignette.style.setProperty('--blood-edge', bloodEdge.toFixed(3));
+      this.damageVignette.style.setProperty(
+        '--damage-flash',
+        (isPlaying ? this.damageFlash : 0).toFixed(3)
+      );
+    }
+
+    // Update ECG card status glow & BPM readout
+    this.hudEcgCard.dataset.state = state;
+    if (this.invEcgWrap) {
+      this.invEcgWrap.dataset.state = state;
+    }
     this.hudEcgStatus.textContent = label;
     this.hudEcgStatus.className = `ecg-status ${state}`;
+    if (this.hudEcgBpm) {
+      this.hudEcgBpm.textContent = `${Math.round(this.ecgBpm)} BPM`;
+    }
     this.hudHpNum.textContent = `${Math.max(0, Math.round(hp))}%`;
 
     this.invEcgStatus.textContent = `${t.invConditionPrefix}${label}`;
     this.invEcgStatus.className = `ecg-status ${state}`;
 
     if (screen === 'playing') {
-      this.drawEcg(this.hudEcgCanvas, color, state);
+      this.drawEcg(this.hudEcgCanvas, state, target.cycles);
     } else if (screen === 'inventory') {
-      this.drawEcg(this.invEcgCanvas, color, state);
+      this.drawEcg(this.invEcgCanvas, state, target.cycles);
     }
   }
 
-  private drawEcg(canvas: HTMLCanvasElement, color: string, state: 'fine' | 'caution' | 'danger'): void {
+  private sampleEcgWave(p: number, state: EcgState, xNorm: number): number {
+    let yOff = 0;
+    if (p > 0.12 && p < 0.2) {
+      // P wave
+      yOff = -Math.sin(((p - 0.12) / 0.08) * Math.PI) * 0.17;
+    } else if (p >= 0.25 && p < 0.285) {
+      // Q dip
+      yOff = Math.sin(((p - 0.25) / 0.035) * Math.PI) * 0.22;
+    } else if (p >= 0.285 && p < 0.335) {
+      // R peak (sharp cardiac spike)
+      yOff = -1.04 * Math.sin(((p - 0.285) / 0.05) * Math.PI);
+    } else if (p >= 0.335 && p < 0.385) {
+      // S trough
+      yOff = 0.4 * Math.sin(((p - 0.335) / 0.05) * Math.PI);
+    } else if (p >= 0.47 && p < 0.62) {
+      // T wave
+      yOff = -0.26 * Math.sin(((p - 0.47) / 0.15) * Math.PI);
+    }
+
+    // Subtle erratic baseline tremor in Danger or during damage shock
+    if (state === 'danger') {
+      yOff += Math.sin(xNorm * 47 + this.ecgSweep * 24) * 0.055;
+    }
+    if (this.ecgSpike > 0.04) {
+      yOff += Math.sin(xNorm * 68 + this.ecgSweep * 38) * 0.18 * this.ecgSpike;
+    }
+    return yOff;
+  }
+
+  private drawEcg(canvas: HTMLCanvasElement, state: EcgState, cycles: number): void {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     const w = canvas.width;
     const h = canvas.height;
-    ctx.fillStyle = '#050907';
+    const r = Math.round(this.ecgColor.r);
+    const g = Math.round(this.ecgColor.g);
+    const b = Math.round(this.ecgColor.b);
+
+    // Deep CRT phosphor backdrop with subtle tinted radial glow
+    ctx.fillStyle = '#040806';
     ctx.fillRect(0, 0, w, h);
 
-    ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+    const bgGrad = ctx.createRadialGradient(w * 0.5, h * 0.52, 4, w * 0.5, h * 0.52, w * 0.62);
+    bgGrad.addColorStop(0, `rgba(${r}, ${g}, ${b}, 0.12)`);
+    bgGrad.addColorStop(1, 'rgba(2, 4, 3, 0)');
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Clinical oscilloscope grid (major + minor ticks)
     ctx.lineWidth = 1;
-    for (let x = 0; x < w; x += 15) {
+    for (let x = 0; x < w; x += 12) {
+      ctx.strokeStyle = x % 36 === 0 ? `rgba(${r}, ${g}, ${b}, 0.16)` : `rgba(${r}, ${g}, ${b}, 0.065)`;
       ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, h);
+      ctx.moveTo(x + 0.5, 0);
+      ctx.lineTo(x + 0.5, h);
       ctx.stroke();
     }
     for (let y = 0; y < h; y += 11) {
+      ctx.strokeStyle = y === 22 ? `rgba(${r}, ${g}, ${b}, 0.15)` : `rgba(${r}, ${g}, ${b}, 0.06)`;
       ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(w, y);
+      ctx.moveTo(0, y + 0.5);
+      ctx.lineTo(w, y + 0.5);
       ctx.stroke();
     }
 
-    const mid = h * 0.56;
-    const amp = state === 'danger' ? h * 0.42 : state === 'caution' ? h * 0.36 : h * 0.32;
-    const cycles = state === 'danger' ? 2.6 : state === 'caution' ? 2.0 : 1.5;
+    const mid = h * 0.58;
+    const amp = state === 'danger' ? h * 0.41 : state === 'caution' ? h * 0.36 : h * 0.32;
+    const headX = this.ecgSweep * w;
+    const gapWidth = w * 0.08;
 
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 2;
-    ctx.shadowColor = color;
-    ctx.shadowBlur = 5;
-    ctx.beginPath();
-    for (let x = 0; x < w; x++) {
-      const p = ((x / w) * cycles - this.ecgPhase + 10) % 1;
-      let yOff = 0;
-      if (p > 0.12 && p < 0.2) {
-        yOff = -Math.sin(((p - 0.12) / 0.08) * Math.PI) * 0.18;
-      } else if (p >= 0.25 && p < 0.29) {
-        yOff = 0.22;
-      } else if (p >= 0.29 && p < 0.34) {
-        yOff = -1.0 * Math.sin(((p - 0.29) / 0.05) * Math.PI);
-      } else if (p >= 0.34 && p < 0.39) {
-        yOff = 0.38 * Math.sin(((p - 0.34) / 0.05) * Math.PI);
-      } else if (p >= 0.48 && p < 0.62) {
-        yOff = -0.25 * Math.sin(((p - 0.48) / 0.14) * Math.PI);
-      }
-      const y = mid + yOff * amp;
-      if (x === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
+    const getY = (x: number): number => {
+      const xNorm = x / w;
+      const p = (xNorm * cycles) % 1;
+      return mid + this.sampleEcgWave(p, state, xNorm) * amp;
+    };
+
+    // Draw phosphor-persistence segments across the sweep
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const step = 2;
+    for (let x = 0; x < w - step; x += step) {
+      // Distance behind scanhead wrapping cleanly around [0, w)
+      const distBehind = (headX - x + w) % w;
+      // Erase gap immediately ahead of the moving scanhead
+      if (distBehind > w - gapWidth) continue;
+
+      const trailFactor = 1 - distBehind / (w - gapWidth); // 1 near head, 0 far behind
+      const alpha = 0.16 + Math.pow(trailFactor, 1.85) * 0.84;
+
+      const y0 = getY(x);
+      const y1 = getY(x + step);
+
+      ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(3)})`;
+      ctx.lineWidth = trailFactor > 0.82 ? 2.2 : 1.7;
+      ctx.beginPath();
+      ctx.moveTo(x, y0);
+      ctx.lineTo(x + step, y1);
+      ctx.stroke();
     }
-    ctx.stroke();
-    ctx.shadowBlur = 0;
+
+    // Glowing phosphor scanhead cursor dot
+    const headY = getY(headX);
+    const halo = ctx.createRadialGradient(headX, headY, 0.5, headX, headY, 8);
+    halo.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
+    halo.addColorStop(0.35, `rgba(${r}, ${g}, ${b}, 0.85)`);
+    halo.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(headX, headY, 8, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(headX, headY, 1.8, 0, Math.PI * 2);
+    ctx.fill();
   }
 
   private renderDiaryFilesTab(): void {
@@ -724,11 +1158,15 @@ export class GameUI {
 
     // Item tiles positioned cleanly over the grid cells
     const itemStrings = ITEM_TEXT[this.lang];
+    const itemCodes = ITEM_CODE[this.lang];
     for (const item of inv.items) {
       const def = ITEM_CATALOG[item.type];
       const loc = itemStrings[item.type];
+      const codeLabel = itemCodes[item.type] || def.code;
+      const cat = getItemCategory(item.type, this.lang);
       const tile = document.createElement('div');
-      tile.className = 'inv-item-tile';
+      tile.className = `inv-item-tile ${cat.cls}`;
+      if (item.w === 1 && item.h === 1) tile.classList.add('tile-compact');
       if (item.id === this.selectedId) tile.classList.add('selected');
       if (this.invMode === 'combine' && selectedItem && inv.canCombine(selectedItem, item)) {
         tile.classList.add('combine-candidate');
@@ -738,13 +1176,17 @@ export class GameUI {
       tile.style.top = `${pad + item.y * (cellSize + gap)}px`;
       tile.style.width = `${item.w * cellSize + (item.w - 1) * gap}px`;
       tile.style.height = `${item.h * cellSize + (item.h - 1) * gap}px`;
-      tile.style.borderLeft = `3px solid ${def.accentColor}`;
+      tile.style.setProperty('--item-accent', def.accentColor);
 
-      const badge = item.type === 'pistol' ? `${magAmmo}/12` : def.maxStack > 1 ? `×${item.qty}` : '';
+      const badge =
+        item.type === 'pistol' ? `${magAmmo}/${MAG_CAPACITY}` : def.maxStack > 1 ? `×${item.qty}` : '';
       tile.innerHTML = `
-        <div class="inv-tile-icon">${def.code}</div>
-        <div class="inv-tile-label">${loc.shortLabel}</div>
-        ${badge ? `<div class="inv-tile-qty">${badge}</div>` : ''}
+        <div class="inv-tile-top">
+          <div class="inv-tile-icon">${codeLabel}</div>
+          ${badge ? `<div class="inv-tile-qty">${badge}</div>` : ''}
+        </div>
+        <div class="inv-tile-art" style="color:${def.accentColor}">${getItemSvg(item.type)}</div>
+        <div class="inv-tile-label" title="${loc.name}">${loc.shortLabel}</div>
       `;
 
       tile.addEventListener('click', () => {
@@ -763,13 +1205,25 @@ export class GameUI {
     }
 
     // Update inspector panel
+    this.btnInvRotate.textContent = t.invRotate;
+    this.btnInvDiscard.textContent = t.invDiscard;
     if (selectedItem) {
       const def = ITEM_CATALOG[selectedItem.type];
       const loc = itemStrings[selectedItem.type];
+      const cat = getItemCategory(selectedItem.type, this.lang);
+      if (this.invInspectorArt) {
+        this.invInspectorArt.innerHTML = getItemSvg(selectedItem.type);
+        this.invInspectorArt.style.color = def.accentColor;
+        this.invInspectorArt.style.borderColor = def.accentColor;
+      }
+      if (this.invItemBadge) {
+        this.invItemBadge.textContent = cat.label;
+        this.invItemBadge.className = `inv-item-badge ${cat.cls}`;
+      }
       this.invTitleEl.textContent = loc.name;
       const qtyStr =
         selectedItem.type === 'pistol'
-          ? t.invLoadedMeta(magAmmo, 12)
+          ? t.invLoadedMeta(magAmmo, MAG_CAPACITY)
           : def.maxStack > 1
           ? t.invQtyMeta(selectedItem.qty, def.maxStack)
           : t.invSingleUnit;
@@ -778,14 +1232,18 @@ export class GameUI {
 
       const reserve = inv.getTotalAmmo();
       if (selectedItem.type === 'pistol') {
-        const canReload = magAmmo < 12 && reserve > 0;
+        const canReload = magAmmo < MAG_CAPACITY && reserve > 0;
         this.btnInvUse.disabled = !canReload;
         this.btnInvUse.textContent =
-          magAmmo >= 12 ? t.invMagFullBtn : reserve <= 0 ? t.invNoReserveBtn : t.invReloadPistol;
+          magAmmo >= MAG_CAPACITY
+            ? t.invMagFullBtn
+            : reserve <= 0
+            ? t.invNoReserveBtn
+            : t.invReloadPistol;
       } else if (selectedItem.type === 'ammo_9mm') {
-        const canLoad = magAmmo < 12 && selectedItem.qty > 0;
+        const canLoad = magAmmo < MAG_CAPACITY && selectedItem.qty > 0;
         this.btnInvUse.disabled = !canLoad;
-        this.btnInvUse.textContent = magAmmo >= 12 ? t.invMagFullBtn : t.invLoadAmmo;
+        this.btnInvUse.textContent = magAmmo >= MAG_CAPACITY ? t.invMagFullBtn : t.invLoadAmmo;
       } else {
         this.btnInvUse.disabled = !def.usable;
         this.btnInvUse.textContent = t.invUseItem;
@@ -799,13 +1257,24 @@ export class GameUI {
       this.btnInvRotate.disabled = selectedItem.w === selectedItem.h;
       this.btnInvDiscard.disabled = !def.discardable;
     } else {
+      if (this.invInspectorArt) {
+        this.invInspectorArt.innerHTML = '';
+        this.invInspectorArt.style.color = '';
+        this.invInspectorArt.style.borderColor = '';
+      }
+      if (this.invItemBadge) {
+        this.invItemBadge.textContent = t.catEmpty;
+        this.invItemBadge.className = 'inv-item-badge cat-empty';
+      }
       this.invTitleEl.textContent = t.invNoItem;
       this.invMetaEl.textContent = t.invGridMeta;
       this.invDescEl.textContent = t.invEmptyDesc;
       this.btnInvUse.disabled = true;
       this.btnInvUse.textContent = t.invUseItem;
       this.btnInvCombine.disabled = true;
+      this.btnInvCombine.textContent = t.invCombine;
       this.btnInvMove.disabled = true;
+      this.btnInvMove.textContent = t.invMove;
       this.btnInvRotate.disabled = true;
       this.btnInvDiscard.disabled = true;
     }

@@ -213,16 +213,16 @@ export class ColdBreathSystem {
 
         void main() {
           vec4 tex = texture2D(uMap, vUv);
-          float alpha = tex.a * vAlpha * (1.0 + vFlashBoost * 0.35) * vFogFactor;
+          float alpha = tex.a * vAlpha * (1.0 + vFlashBoost * 0.55) * vFogFactor;
           if (alpha < 0.004) discard;
 
-          // Grounded icy-blue/cool-white vapor in shadow, softly warmed by flashlight beam
-          vec3 ambientMist = vec3(0.74, 0.85, 0.96);
-          vec3 litMist = vec3(0.92, 0.95, 0.98);
-          vec3 col = mix(ambientMist, litMist, vFlashBoost * 0.72);
+          // Grounded icy-blue/cool-white Patagonian vapor in shadow, softly warmed by halogen flashlight cone
+          vec3 ambientMist = vec3(0.66, 0.80, 0.96);
+          vec3 litMist = vec3(1.0, 0.94, 0.84);
+          vec3 col = mix(ambientMist, litMist, vFlashBoost * 0.78);
           col = mix(uFogColor, col, vFogFactor);
 
-          gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.36));
+          gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.40));
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }
@@ -257,6 +257,12 @@ export class ColdBreathSystem {
       });
     }
     this.mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  /** Synchronize vapor fog color and density with the active room atmosphere. */
+  setFog(color: number, density: number): void {
+    this.material.uniforms.uFogColor.value.setHex(color);
+    this.material.uniforms.uFogDensity.value = density;
   }
 
   /** Clear all active vapor puffs (used on room transitions, teleports, and resets). */
