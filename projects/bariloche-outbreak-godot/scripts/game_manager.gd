@@ -401,6 +401,7 @@ func _reload() -> void:
 	var loaded := inv.consume_qty("ammo_9mm", need)
 	if loaded > 0:
 		mag_ammo += loaded
+		player.trigger_reload()
 		audio.play_sfx("reload")
 		ui.show_toast("Recargado +%d" % loaded if lang == "es" else "Reloaded +%d" % loaded)
 	else:
