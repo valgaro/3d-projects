@@ -274,6 +274,11 @@ export class VintageRadioAudio {
   private barIndex = 0;
   private stepInBar = 0;
 
+  private trackEl: HTMLAudioElement | null = null;
+  private trackSource: MediaElementAudioSourceNode | null = null;
+  private trackReady = false;
+  private trackFailed = false;
+
   private readonly tmpCamRight = new THREE.Vector3();
 
   start(
@@ -305,27 +310,27 @@ export class VintageRadioAudio {
       shaper.curve = curve;
       shaper.oversample = '2x';
 
-      // 3. Narrow AM tabletop radio bandpass (~420 Hz – 2650 Hz) + boxy mid-resonance
+      // 3. Vintage AM tabletop radio bandpass (~260 Hz – 3400 Hz so vocals & guitar read clearly)
       const hp = ctx.createBiquadFilter();
       hp.type = 'highpass';
-      hp.frequency.value = 420;
-      hp.Q.value = 0.85;
+      hp.frequency.value = 260;
+      hp.Q.value = 0.78;
 
       const lp = ctx.createBiquadFilter();
       lp.type = 'lowpass';
-      lp.frequency.value = 2650;
-      lp.Q.value = 0.95;
+      lp.frequency.value = 3400;
+      lp.Q.value = 0.85;
       this.lpNode = lp;
 
       const midPeak = ctx.createBiquadFilter();
       midPeak.type = 'peaking';
-      midPeak.frequency.value = 1180;
-      midPeak.Q.value = 1.55;
-      midPeak.gain.value = 4.2;
+      midPeak.frequency.value = 1280;
+      midPeak.Q.value = 1.35;
+      midPeak.gain.value = 3.2;
 
       // 4. Spatial distance gain + stereo panner anchored at the reception desk
       const spatialGain = ctx.createGain();
-      spatialGain.gain.value = initialRoom === 'lobby' ? 0.24 : 0.0;
+      spatialGain.gain.value = initialRoom === 'lobby' ? 0.28 : 0.0;
       this.spatialGain = spatialGain;
 
       preBus.connect(shaper).connect(hp).connect(lp).connect(midPeak).connect(spatialGain);
@@ -360,7 +365,7 @@ export class VintageRadioAudio {
         pink = pink * 0.84 + w * 0.16;
         // Occasional faint vintage AM/vinyl micro-crackle pops
         const crackle = Math.random() < 0.0018 ? (Math.random() * 2 - 1) * 0.65 : 0;
-        sData[i] = pink * 0.14 + crackle;
+        sData[i] = pink * 0.12 + crackle;
       }
       this.staticBuf = sBuf;
 
@@ -374,17 +379,45 @@ export class VintageRadioAudio {
       staticBp.Q.value = 0.9;
 
       const staticGain = ctx.createGain();
-      staticGain.gain.value = 0.16;
+      staticGain.gain.value = 0.09;
 
       staticSrc.connect(staticBp).connect(staticGain).connect(preBus);
       staticSrc.start();
       this.sources.push(staticSrc);
       this.nodes.push(staticSrc, staticBp, staticGain);
 
+      // 7. Stream real Spanish melancholic chacarera ("Un nombre sin llamar") through the AM radio chain
+      if (typeof Audio !== 'undefined' && typeof ctx.createMediaElementSource === 'function') {
+        const el = new Audio('assets/audio/Un_nombre_sin_llamar.mp3');
+        el.loop = true;
+        el.preload = 'auto';
+        el.crossOrigin = 'anonymous';
+        el.addEventListener('canplay', () => {
+          this.trackReady = true;
+        });
+        el.addEventListener('error', () => {
+          this.trackFailed = true;
+          this.trackReady = false;
+        });
+        const srcNode = ctx.createMediaElementSource(el);
+        const trackGain = ctx.createGain();
+        trackGain.gain.value = 0.92;
+        srcNode.connect(trackGain).connect(preBus);
+        this.trackEl = el;
+        this.trackSource = srcNode;
+        this.nodes.push(srcNode, trackGain);
+        el.play().catch(() => {
+          // Will retry gently in update() once AudioContext is running after user gesture
+        });
+      } else {
+        this.trackFailed = true;
+      }
+
       this.nextStepTime = ctx.currentTime + 0.08;
       this.barIndex = 0;
       this.stepInBar = 0;
     } catch {
+      this.trackFailed = true;
       // Non-fatal if WebAudio context is restricted
     }
   }
@@ -423,15 +456,15 @@ export class VintageRadioAudio {
       const distSq = dx * dx + dz * dz;
       const atten = Math.max(0.09, Math.min(1.0, 1.0 / (1.0 + distSq * 0.075)));
       const stormDrift = 0.93 + 0.07 * Math.sin(now * 0.37) * Math.cos(now * 0.19);
-      const targetGain = (screen === 'title' ? 0.24 : 0.34) * atten * stormDrift;
+      const targetGain = (screen === 'title' ? 0.28 : 0.42) * atten * stormDrift;
       this.spatialGain.gain.setTargetAtTime(targetGain, now, 0.12);
       if (this.lpNode) {
-        this.lpNode.frequency.setTargetAtTime(2650, now, 0.15);
+        this.lpNode.frequency.setTargetAtTime(3400, now, 0.15);
       }
     } else {
       // Distant muffled AM music seeping beneath the heavy hotel lobby door
       const bleedFactor = Math.max(0, 1 - adjacentDist / 5.5);
-      this.spatialGain.gain.setTargetAtTime(0.055 * bleedFactor * bleedFactor, now, 0.15);
+      this.spatialGain.gain.setTargetAtTime(0.065 * bleedFactor * bleedFactor, now, 0.15);
       if (this.lpNode) {
         this.lpNode.frequency.setTargetAtTime(640, now, 0.15);
       }
@@ -456,6 +489,16 @@ export class VintageRadioAudio {
     }
 
     if (ctx.state !== 'running') return;
+
+    // Prefer streaming "Un nombre sin llamar" MP3; fall back to procedural synth only if loading fails
+    if (this.trackEl && !this.trackFailed) {
+      if (this.trackEl.paused) {
+        this.trackEl.play().catch(() => {
+          /* ignore autoplay rejections until next interaction */
+        });
+      }
+      return;
+    }
 
     // Catch up cleanly if returning from pause or another room
     if (this.nextStepTime < now - 0.15) {
@@ -897,6 +940,19 @@ export class VintageRadioAudio {
   }
 
   dispose(): void {
+    if (this.trackEl) {
+      try {
+        this.trackEl.pause();
+        this.trackEl.src = '';
+      } catch { /* ignore */ }
+      this.trackEl = null;
+    }
+    if (this.trackSource) {
+      try { this.trackSource.disconnect(); } catch { /* ignore */ }
+      this.trackSource = null;
+    }
+    this.trackReady = false;
+    this.trackFailed = false;
     for (const s of this.sources) {
       try { s.stop(); } catch { /* ignore */ }
     }

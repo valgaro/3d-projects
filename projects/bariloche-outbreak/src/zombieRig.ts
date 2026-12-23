@@ -1029,6 +1029,10 @@ function retargetUalClipToZombie(
 
   const mixer = new THREE.AnimationMixer(srcClone);
   const action = mixer.clipAction(clip);
+  // CRITICAL: LoopOnce + clampWhenFinished prevents final frame t === duration from wrapping
+  // back to frame 0 (standing pose!) during Death01, Hit_Knockback, and LayToIdle baking.
+  action.setLoop(THREE.LoopOnce, 1);
+  action.clampWhenFinished = true;
   action.play();
 
   const boneOrder = ZOMBIE_BONE_MAP.map(([s]) => s).filter((s) => dstBones.has(s));
@@ -1051,6 +1055,7 @@ function retargetUalClipToZombie(
   const isKnockdown = Boolean(opts.isKnockdown);
   const isStandUp = Boolean(opts.isStandUp);
   const isGroundClip = isDeath || isKnockdown || isStandUp;
+  const maxSampleTime = Math.max(0, duration - 0.001);
   let srcBaseY0 = srcPelvisRestWPos.y;
   if (isDeath || isKnockdown) {
     mixer.setTime(0);
@@ -1060,7 +1065,7 @@ function retargetUalClipToZombie(
     }
   } else if (isStandUp) {
     // LayToIdle starts lying flat and ends standing upright: use end-of-clip Y as standing ref
-    mixer.setTime(duration);
+    mixer.setTime(maxSampleTime);
     srcClone.updateMatrixWorld(true);
     if (srcPelvis) {
       srcBaseY0 = srcPelvis.getWorldPosition(_zVecA).y;
@@ -1070,7 +1075,7 @@ function retargetUalClipToZombie(
   const finalPose: BonePoseSnapshot = [];
 
   for (let f = 0; f < numFrames; f++) {
-    mixer.setTime(times[f]);
+    mixer.setTime(Math.min(times[f], maxSampleTime));
     srcClone.updateMatrixWorld(true);
 
     let lastBodyLocalPos: THREE.Vector3 | null = null;
@@ -1273,6 +1278,10 @@ export class ZombieSkeletalRig {
   // Bulletproof final-frame pose snapshots so lying-flat corpses & knockdowns never pop upright
   private deathFinalPose: BonePoseSnapshot | null = null;
   private knockdownFinalPose: BonePoseSnapshot | null = null;
+  private transitionFromPose: BonePoseSnapshot | null = null;
+  private transitionTimer = 0;
+  private transitionDuration = 0.22;
+  private deathSettledOnFloor = false;
 
   // 3-tier critical knockdown -> extended floor hold -> LayToIdle stand-up sequence
   private knockdownPhase: 'none' | 'knockdown' | 'down_hold' | 'standup' = 'none';
@@ -1535,7 +1544,7 @@ export class ZombieSkeletalRig {
           action.setLoop(THREE.LoopRepeat, Infinity);
         } else {
           action.setLoop(THREE.LoopOnce, 1);
-          action.clampWhenFinished = key === 'death';
+          action.clampWhenFinished = key === 'death' || key === 'knockback' || key === 'standup';
         }
         if (key === 'death') {
           this.deathDuration = Math.max(0.2, retargeted.clip.duration);
@@ -1893,9 +1902,12 @@ export class ZombieSkeletalRig {
   reset(): void {
     this.deadPlayed = false;
     this.deathFrozen = false;
+    this.deathSettledOnFloor = false;
     this.staggerPlayed = false;
     this.knockdownPhase = 'none';
     this.knockdownPhaseTimer = 0;
+    this.transitionFromPose = null;
+    this.transitionTimer = 0;
     this.grabBlend = 0;
     this.reachBlend = 0;
     this.hitRecoil = 0;
@@ -1914,6 +1926,43 @@ export class ZombieSkeletalRig {
       mat.emissiveIntensity = 1.65;
     }
     this.mixer.update(0.016);
+  }
+
+  private captureCurrentPose(): BonePoseSnapshot | null {
+    const template = this.deathFinalPose ?? this.knockdownFinalPose;
+    if (!template) return null;
+    return template.map((entry) => ({
+      bone: entry.bone,
+      pos: entry.pos ? entry.bone.position.clone() : undefined,
+      quat: entry.bone.quaternion.clone(),
+    }));
+  }
+
+  private startPoseTransition(durationSec: number): void {
+    const snap = this.captureCurrentPose();
+    if (!snap) return;
+    this.transitionFromPose = snap;
+    this.transitionTimer = 0;
+    this.transitionDuration = Math.max(0.04, durationSec);
+  }
+
+  private applyTransitionBlend(dt: number): void {
+    if (!this.transitionFromPose) return;
+    this.transitionTimer += dt;
+    const raw = THREE.MathUtils.clamp(this.transitionTimer / this.transitionDuration, 0, 1);
+    if (raw >= 1) {
+      this.transitionFromPose = null;
+      return;
+    }
+    // Smooth cubic ease-out so the blend settles naturally with zero snap
+    const keepFrom = Math.pow(1 - raw, 2.2);
+    for (const entry of this.transitionFromPose) {
+      if (entry.pos) {
+        entry.bone.position.lerp(entry.pos, keepFrom);
+      }
+      entry.bone.quaternion.slerp(entry.quat, keepFrom);
+    }
+    this.root.updateMatrixWorld(true);
   }
 
   private applyPoseSnapshot(snap: BonePoseSnapshot | null): void {
@@ -1940,6 +1989,7 @@ export class ZombieSkeletalRig {
       }
       return;
     }
+    this.startPoseTransition(0.16);
     this.knockdownPhase = 'knockdown';
     this.knockdownPhaseTimer = 0;
     this.staggerPlayed = false;
@@ -2002,8 +2052,9 @@ export class ZombieSkeletalRig {
     }
 
     // ------------------------------------------------------------------
-    // 0. DEATH: Hard-stop all other clips, scrub Death01 cleanly once,
-    //    then stop mixer & apply exact finalPose lying flat permanently!
+    // 0. DEATH: Smoothly transition from current live pose into Death01
+    //    (or stay on the floor if killed while already knocked down!),
+    //    then stop mixer & hold the exact lying-flat finalPose permanently.
     //    Also animate the expanding blood pool decal once fully dead.
     // ------------------------------------------------------------------
     if (!input.alive) {
@@ -2011,22 +2062,32 @@ export class ZombieSkeletalRig {
         this.deadPlayed = true;
         this.deathFrozen = false;
         this.deathTimer = 0;
-        this.knockdownPhase = 'none';
-        this.knockdownPhaseTimer = 0;
         this.bloodPoolActive = false;
         this.bloodPoolTimer = 0;
+
+        // If already lying flat from a critical knockdown, stay on the floor instead of standing up!
+        this.deathSettledOnFloor = this.knockdownPhase === 'down_hold';
+        this.startPoseTransition(this.deathSettledOnFloor ? 0.35 : 0.22);
+        this.knockdownPhase = 'none';
+        this.knockdownPhaseTimer = 0;
         this.mixer.stopAllAction();
-        const deathAct = this.actions.get('death');
-        if (deathAct) {
-          this.deathDuration = Math.max(0.2, deathAct.getClip().duration);
-          deathAct.reset();
-          deathAct.setLoop(THREE.LoopOnce, 1);
-          deathAct.clampWhenFinished = true;
-          deathAct.setEffectiveWeight(1.0);
-          deathAct.setEffectiveTimeScale(1.0);
-          deathAct.play();
+
+        if (!this.deathSettledOnFloor) {
+          const deathAct = this.actions.get('death');
+          if (deathAct) {
+            this.deathDuration = Math.max(0.2, deathAct.getClip().duration);
+            deathAct.reset();
+            deathAct.setLoop(THREE.LoopOnce, 1);
+            deathAct.clampWhenFinished = true;
+            deathAct.setEffectiveWeight(1.0);
+            deathAct.setEffectiveTimeScale(1.0);
+            deathAct.play();
+          }
+          this.activeClip = 'death';
+        } else {
+          this.activeClip = '';
+          this.bloodPoolActive = true;
         }
-        this.activeClip = 'death';
       }
 
       if (this.deathFrozen) {
@@ -2041,6 +2102,19 @@ export class ZombieSkeletalRig {
         mat.emissiveIntensity = eyeFade;
       }
 
+      if (this.deathSettledOnFloor) {
+        this.applyPoseSnapshot(this.deathFinalPose ?? this.knockdownFinalPose);
+        this.applyTransitionBlend(dt);
+        this.updateBloodPool(dt);
+        if (!this.transitionFromPose) {
+          for (const mat of this.eyeMaterials) {
+            mat.emissiveIntensity = 0.04;
+          }
+          this.deathFrozen = true;
+        }
+        return;
+      }
+
       if (this.deathTimer >= this.deathDuration * 0.85) {
         this.bloodPoolActive = true;
       }
@@ -2051,6 +2125,7 @@ export class ZombieSkeletalRig {
         // Stop mixer completely so Three.js LoopOnce can never wrap/reset to standing!
         this.mixer.stopAllAction();
         this.activeClip = '';
+        this.transitionFromPose = null;
         this.applyPoseSnapshot(this.deathFinalPose);
         for (const mat of this.eyeMaterials) {
           mat.emissiveIntensity = 0.04;
@@ -2069,6 +2144,7 @@ export class ZombieSkeletalRig {
       } else {
         this.mixer.update(dt);
       }
+      this.applyTransitionBlend(dt);
       this.root.updateMatrixWorld(true);
       return;
     }
@@ -2094,6 +2170,7 @@ export class ZombieSkeletalRig {
           // Hold flat on the floor before standing back up
           this.mixer.stopAllAction();
           this.activeClip = '';
+          this.transitionFromPose = null;
           this.applyPoseSnapshot(this.knockdownFinalPose);
           this.knockdownPhase = 'down_hold';
           this.knockdownPhaseTimer = 0;
@@ -2103,6 +2180,7 @@ export class ZombieSkeletalRig {
         kbAct.enabled = true;
         kbAct.time = Math.min(this.knockdownPhaseTimer, Math.max(0, this.knockdownDuration - 0.002));
         this.mixer.update(0);
+        this.applyTransitionBlend(dt);
         this.root.updateMatrixWorld(true);
         return;
       }
@@ -2112,10 +2190,11 @@ export class ZombieSkeletalRig {
         if (this.knockdownPhaseTimer >= this.downHoldDuration) {
           const suAct = this.actions.get('standup');
           if (suAct) {
+            this.startPoseTransition(0.24);
             this.mixer.stopAllAction();
             suAct.reset();
             suAct.setLoop(THREE.LoopOnce, 1);
-            suAct.clampWhenFinished = false;
+            suAct.clampWhenFinished = true;
             suAct.setEffectiveWeight(1.0);
             suAct.setEffectiveTimeScale(1.0);
             suAct.play();
@@ -2124,11 +2203,13 @@ export class ZombieSkeletalRig {
             this.knockdownPhaseTimer = 0;
             suAct.time = 0;
             this.mixer.update(0);
+            this.applyTransitionBlend(0);
             this.root.updateMatrixWorld(true);
           } else {
+            this.startPoseTransition(0.28);
             this.knockdownPhase = 'none';
             this.knockdownPhaseTimer = 0;
-            this.playClip('idle', 0.25);
+            this.playClip('idle', 0.28);
           }
         }
         return;
@@ -2137,14 +2218,19 @@ export class ZombieSkeletalRig {
       if (this.knockdownPhase === 'standup') {
         const suAct = this.actions.get('standup');
         if (!suAct || this.knockdownPhaseTimer >= this.standupDuration) {
+          // Seamless snapshot blend out of LayToIdle into idle/walk (zero snap!)
+          this.startPoseTransition(0.30);
           this.knockdownPhase = 'none';
           this.knockdownPhaseTimer = 0;
-          this.playClip('idle', 0.22);
+          this.mixer.stopAllAction();
+          this.activeClip = '';
+          this.playClip(input.moving ? 'walk' : 'idle', 0.28);
         } else {
           suAct.paused = false;
           suAct.enabled = true;
           suAct.time = Math.min(this.knockdownPhaseTimer, Math.max(0, this.standupDuration - 0.002));
           this.mixer.update(0);
+          this.applyTransitionBlend(dt);
           this.root.updateMatrixWorld(true);
           return;
         }
@@ -2161,28 +2247,29 @@ export class ZombieSkeletalRig {
         this.hitRecoil = 1.0;
         this.hitToggle = !this.hitToggle;
         const hitKey = this.hitToggle && this.actions.has('hit2') ? 'hit2' : 'hit';
-        this.playClip(hitKey, 0.06);
+        this.playClip(hitKey, 0.12);
         const hAct = this.actions.get(hitKey);
-        if (hAct) hAct.timeScale = isStaff ? 1.05 : 0.88;
+        if (hAct) hAct.timeScale = isStaff ? 1.02 : 0.86;
       }
     } else {
       this.staggerPlayed = false;
       if (input.grabbing) {
-        this.playClip('idle', 0.10);
+        this.playClip('idle', 0.18);
         const idl = this.actions.get('idle');
         if (idl) idl.timeScale = 0.55;
       } else if (input.moving) {
-        this.playClip('walk', 0.22);
+        this.playClip('walk', 0.30);
         const wk = this.actions.get('walk');
         if (wk) wk.timeScale = isStaff ? 1.02 : 0.78;
       } else {
-        this.playClip('idle', 0.25);
+        this.playClip('idle', 0.34);
         const idl = this.actions.get('idle');
         if (idl) idl.timeScale = isStaff ? 0.85 : 0.72;
       }
     }
 
     this.mixer.update(dt);
+    this.applyTransitionBlend(dt);
     this.root.updateMatrixWorld(true);
 
     // Eerie pulsing undead eyes (flare bright yellow during bite wind-up!)

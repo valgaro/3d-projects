@@ -1720,13 +1720,26 @@ export class PlayerSkeletalRig {
         this.reloadOverlayAction?.stop();
         this.hitOverlayAction?.stop();
         this.meleeOverlayAction?.stop();
-        this.transitionBaseAction('Death01', 0.14);
+        this.transitionBaseAction('Death01', 0.24);
       }
       this.beamConeMat.uniforms.uOpacity.value = 0.04;
       this.muzzleFlashMat.uniforms.uIntensity.value = 0.0;
       this.muzzleFlashGroup.scale.setScalar(0.001);
       if (this.laserEmitterMat) this.laserEmitterMat.emissiveIntensity = 0.05;
-      this.mixer.update(dt);
+      const deathAct = this.actions.get('Death01');
+      if (deathAct) {
+        const dur = Math.max(0.2, deathAct.getClip().duration);
+        if (deathAct.time < dur - 0.004) {
+          this.mixer.update(dt);
+        }
+        if (deathAct.time >= dur - 0.004) {
+          deathAct.time = Math.max(0, dur - 0.002);
+          deathAct.paused = true;
+          this.mixer.update(0);
+        }
+      } else {
+        this.mixer.update(dt);
+      }
       this.root.updateMatrixWorld(true);
       return;
     } else if (this.isDead) {
@@ -1736,7 +1749,7 @@ export class PlayerSkeletalRig {
     if (this.interactTimer > 0) {
       this.interactTimer = Math.max(0, this.interactTimer - dt);
       if (this.interactTimer === 0 && this.interactAction) {
-        this.interactAction.fadeOut(0.18);
+        this.interactAction.fadeOut(0.22);
       }
     }
 
@@ -1755,7 +1768,7 @@ export class PlayerSkeletalRig {
         input.isSprinting && !input.isMovingBack && this.actions.has('Jog_Fwd_Loop')
           ? 'Jog_Fwd_Loop'
           : 'Walk_Loop';
-      this.transitionBaseAction(targetClip, 0.16);
+      this.transitionBaseAction(targetClip, 0.26);
       const act = this.actions.get(targetClip);
       if (act) {
         const baseSpeed = targetClip === 'Jog_Fwd_Loop' ? 3.35 : 2.15;
@@ -1764,9 +1777,9 @@ export class PlayerSkeletalRig {
       }
     } else if (targetAim > 0.5 && this.actions.has('Pistol_Idle_Loop')) {
       // Squared-off Resident Evil combat stance when aiming stationary
-      this.transitionBaseAction('Pistol_Idle_Loop', 0.16);
+      this.transitionBaseAction('Pistol_Idle_Loop', 0.22);
     } else {
-      this.transitionBaseAction('Idle_Loop', 0.22);
+      this.transitionBaseAction('Idle_Loop', 0.28);
     }
 
     // 2. Drive real upper-body Quaternius UAL mocap overlays (Aim, Shoot, Reload, Hit_Chest, Melee)
@@ -1796,7 +1809,7 @@ export class PlayerSkeletalRig {
       this.reloadOverlayAction.setEffectiveWeight(3.2);
       this.reloadOverlayAction.play();
     } else if (!isReloading && this.wasReloading && this.reloadOverlayAction) {
-      this.reloadOverlayAction.fadeOut(0.14);
+      this.reloadOverlayAction.fadeOut(0.22);
     }
     this.wasReloading = isReloading;
 

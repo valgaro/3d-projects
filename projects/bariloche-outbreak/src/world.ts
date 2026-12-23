@@ -220,6 +220,8 @@ function createBlizzardWindowMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },
+      uMap: { value: null },
+      uHasMap: { value: 0 },
     },
     vertexShader: `
       varying vec2 vUv;
@@ -230,6 +232,8 @@ function createBlizzardWindowMaterial(): THREE.ShaderMaterial {
     `,
     fragmentShader: `
       uniform float uTime;
+      uniform sampler2D uMap;
+      uniform float uHasMap;
       varying vec2 vUv;
 
       float hash(vec2 p) {
@@ -252,67 +256,61 @@ function createBlizzardWindowMaterial(): THREE.ShaderMaterial {
         vec2 id = floor(p);
         vec2 f = fract(p) - 0.5;
         float rnd = hash(id);
-        vec2 offs = vec2(rnd - 0.5, fract(rnd * 37.3) - 0.5) * 0.65;
-        vec2 d = (f - offs) * vec2(1.8, 0.72);
-        float flake = smoothstep(0.20, 0.03, length(d));
-        return flake * step(0.42, rnd);
+        vec2 offs = vec2(rnd - 0.5, fract(rnd * 37.3) - 0.5) * 0.68;
+        vec2 d = (f - offs) * vec2(1.65, 0.68);
+        float flake = smoothstep(0.22, 0.03, length(d));
+        return flake * step(0.40, rnd);
       }
 
       void main() {
         vec2 uv = vUv;
         float t = uTime;
 
-        // Patagonian blizzard midnight sky with faint moonlight haze
-        vec3 skyTop = vec3(0.04, 0.11, 0.22);
-        vec3 skyMid = vec3(0.11, 0.27, 0.46);
-        vec3 skyLow = vec3(0.18, 0.38, 0.56);
-        vec3 col = mix(skyLow, skyMid, smoothstep(0.0, 0.55, uv.y));
-        col = mix(col, skyTop, smoothstep(0.45, 1.0, uv.y));
+        // Seamless periodic looping wind gust (8-second cycle: 2*pi/8)
+        float loopW = t * 0.785398;
+        float gustWave = sin(loopW) * 0.62 + sin(loopW * 2.0 + 0.9) * 0.28 + sin(loopW * 3.0) * 0.10;
 
-        // Soft distant moon halo veiled by blowing snow clouds
-        float moonDist = length(uv - vec2(0.68, 0.74));
-        float cloudWisp = noise(vec2(uv.x * 3.5 + t * 0.12, uv.y * 4.5));
-        col += vec3(0.28, 0.48, 0.70) * exp(-moonDist * 4.2) * (0.65 + cloudWisp * 0.45);
+        vec3 col;
+        if (uHasMap > 0.5) {
+          // Organic wind sway anchored at the ground, strongest across the upper pine canopy & branches
+          float heightMask = smoothstep(0.05, 0.92, uv.y);
+          float branchRipple = sin(uv.y * 14.0 + loopW * 2.0) * 0.0045 + cos(uv.x * 9.0 - loopW * 2.0) * 0.003;
+          vec2 swayUv = uv;
+          swayUv.x += (gustWave * 0.014 + branchRipple) * heightMask;
+          swayUv.y += sin(uv.x * 6.0 + loopW) * 0.003 * heightMask;
+          // Slight overscan zoom so edges never clamp-stretch during sway
+          swayUv = (swayUv - 0.5) * 0.94 + 0.5;
+          col = texture2D(uMap, clamp(swayUv, 0.002, 0.998)).rgb;
 
-        // Distant jagged Andean mountain ridge
-        float ridge = 0.26 + 0.12 * sin(uv.x * 6.5 + 0.8) + 0.06 * sin(uv.x * 16.0);
-        if (uv.y < ridge) {
-          col = mix(col, vec3(0.05, 0.12, 0.22), 0.75);
+          // Subtle cold moonlit blizzard mist sweeping through the upper valley
+          float haze = noise(vec2(uv.x * 2.6 + t * 0.22, uv.y * 2.2 - t * 0.05));
+          float valleyBand = smoothstep(0.18, 0.78, uv.y);
+          col = mix(col, vec3(0.24, 0.36, 0.50), haze * 0.22 * valleyBand);
+        } else {
+          // Procedural fallback before texture loads
+          vec3 skyTop = vec3(0.04, 0.11, 0.22);
+          vec3 skyLow = vec3(0.18, 0.38, 0.56);
+          col = mix(skyLow, skyTop, smoothstep(0.0, 1.0, uv.y));
         }
 
-        // Swaying Patagonian cypress / pine silhouettes outside the glass
-        float sway = sin(t * 1.65 + uv.x * 5.0) * 0.018 * uv.y;
-        float treeX = fract((uv.x + sway) * 4.2) - 0.5;
-        float treeSeed = floor((uv.x + sway) * 4.2);
-        float treeH = 0.44 + hash(vec2(treeSeed, 2.1)) * 0.30;
-        float branchTier = fract(uv.y * 10.0);
-        float pineWidth = (1.0 - uv.y / max(treeH, 0.01)) * (0.34 + 0.14 * branchTier);
-        if (uv.y < treeH && abs(treeX) < pineWidth) {
-          col = mix(col, vec3(0.025, 0.055, 0.10), 0.88);
-          // Wind-blown snow clinging to pine boughs
-          if (branchTier > 0.74 && abs(treeX) < pineWidth * 0.82) {
-            col += vec3(0.14, 0.26, 0.38);
-          }
-        }
-
-        // Two parallax layers of slanting blizzard snow streaks
-        float s1 = snowLayer(uv, 16.0, 2.6, 4.4, t);
-        float s2 = snowLayer(uv + vec2(0.37, 0.19), 28.0, 4.2, 6.8, t);
-        col += vec3(0.68, 0.86, 1.0) * (s1 * 0.55 + s2 * 0.38);
+        // Three parallax layers of slanting blizzard snow streaks across the exterior trees
+        float sFar = snowLayer(uv + vec2(0.11, 0.53), 36.0, 1.8, 3.2, t);
+        float sMid = snowLayer(uv, 22.0, 3.2, 5.2, t);
+        float sNear = snowLayer(uv + vec2(0.41, 0.23), 13.0, 5.0, 7.8, t);
+        col += vec3(0.72, 0.86, 1.0) * (sFar * 0.28 + sMid * 0.44 + sNear * 0.52);
 
         // Crystalline frost rime creeping inward from glass borders & mullion edges
         vec2 edge = min(uv, 1.0 - uv);
         float borderDist = min(edge.x, edge.y);
         float frostNoise = noise(uv * 14.0) * 0.65 + noise(uv * 32.0) * 0.35;
-        float frostMask = 1.0 - smoothstep(0.02, 0.22 + frostNoise * 0.14, borderDist);
-        // Subtle diagonal frost condensation streaks across center glass
-        float centerFrost = smoothstep(0.55, 0.92, frostNoise) * 0.24;
-        float totalFrost = clamp(frostMask * 0.82 + centerFrost, 0.0, 0.88);
-        col = mix(col, vec3(0.52, 0.74, 0.94), totalFrost * 0.68);
+        float frostMask = 1.0 - smoothstep(0.015, 0.16 + frostNoise * 0.11, borderDist);
+        float centerFrost = smoothstep(0.62, 0.94, frostNoise) * 0.14;
+        float totalFrost = clamp(frostMask * 0.68 + centerFrost, 0.0, 0.75);
+        col = mix(col, vec3(0.56, 0.76, 0.94), totalFrost * 0.48);
 
-        // Gentle blizzard gust luminance modulation
-        float gust = 0.92 + 0.08 * sin(t * 2.1) + 0.04 * sin(t * 5.7);
-        gl_FragColor = vec4(col * gust * 1.15, 1.0);
+        // Gentle moonlight cloud luminance pulse matching the wind gusts
+        float gustLum = 0.96 + 0.09 * gustWave + 0.04 * sin(loopW * 4.0);
+        gl_FragColor = vec4(col * gustLum * 1.18, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }
@@ -1060,6 +1058,7 @@ export class HotelWorld {
   private studyEmberMat: THREE.MeshBasicMaterial | null = null;
   private lanternFlameMat: THREE.MeshBasicMaterial | null = null;
   private radioDialMat: THREE.MeshStandardMaterial | null = null;
+  private artTextures: Record<string, THREE.Texture> = {};
   private blizzardWindowMat: THREE.ShaderMaterial;
   private lightShaftMat: THREE.ShaderMaterial;
   private dustMotesMat: THREE.ShaderMaterial;
@@ -1188,6 +1187,13 @@ export class HotelWorld {
       guestGltf,
       staffGltf,
       zombieAnimsGltf,
+      signLobbyTex,
+      signDiningTex,
+      signAdminTex,
+      paintTronadorTex,
+      paintCatedralTex,
+      paintFoundersTex,
+      windowForestTex,
     ] = await Promise.all([
       loadTex('assets/textures/timber_wall.jpg', true),
       loadTex('assets/textures/timber_wall_normal.jpg', false),
@@ -1208,7 +1214,39 @@ export class HotelWorld {
       gltfLoader.loadAsync('assets/models/zombie_tourist_rigged.glb'),
       gltfLoader.loadAsync('assets/models/zombie_staff_rigged.glb'),
       gltfLoader.loadAsync('assets/models/zombie_anims.glb'),
+      loadTex('assets/art/sign_hotel_lobby.jpg', true),
+      loadTex('assets/art/sign_dining_hall.jpg', true),
+      loadTex('assets/art/sign_admin_office.jpg', true),
+      loadTex('assets/art/painting_tronador.jpg', true),
+      loadTex('assets/art/painting_catedral_cracked.jpg', true),
+      loadTex('assets/art/painting_founders.jpg', true),
+      loadTex('assets/art/window_forest_storm.jpg', true),
     ]);
+
+    for (const artTex of [
+      signLobbyTex,
+      signDiningTex,
+      signAdminTex,
+      paintTronadorTex,
+      paintCatedralTex,
+      paintFoundersTex,
+      windowForestTex,
+    ]) {
+      artTex.wrapS = THREE.ClampToEdgeWrapping;
+      artTex.wrapT = THREE.ClampToEdgeWrapping;
+      artTex.anisotropy = 4;
+      artTex.needsUpdate = true;
+    }
+    this.blizzardWindowMat.uniforms.uMap.value = windowForestTex;
+    this.blizzardWindowMat.uniforms.uHasMap.value = 1;
+    this.artTextures = {
+      signLobby: signLobbyTex,
+      signDining: signDiningTex,
+      signAdmin: signAdminTex,
+      tronador: paintTronadorTex,
+      catedral_cracked: paintCatedralTex,
+      founders: paintFoundersTex,
+    };
 
     const pbr: PBRTextureSet = {
       timber: { map: timberMap, normalMap: timberNorm, roughnessMap: timberRough },
@@ -1774,41 +1812,17 @@ export class HotelWorld {
     const lobbyDecor = new THREE.Group();
     lobbyDecor.name = 'LobbyDecorAndChaos';
 
-    // 1. "HOTEL NAHUEL HUAPI" brass-and-mahogany reception crest plaque above the desk
-    const signCanvas = document.createElement('canvas');
-    signCanvas.width = 512;
-    signCanvas.height = 128;
-    const sctx = signCanvas.getContext('2d');
-    if (sctx) {
-      sctx.fillStyle = '#231610';
-      sctx.fillRect(0, 0, 512, 128);
-      sctx.strokeStyle = '#c49b56';
-      sctx.lineWidth = 6;
-      sctx.strokeRect(8, 8, 496, 112);
-      sctx.strokeStyle = 'rgba(196, 155, 86, 0.45)';
-      sctx.lineWidth = 2;
-      sctx.strokeRect(16, 16, 480, 96);
-      sctx.fillStyle = '#e7cf98';
-      sctx.font = 'bold 34px Georgia, serif';
-      sctx.textAlign = 'center';
-      sctx.textBaseline = 'middle';
-      sctx.fillText('HOTEL NAHUEL HUAPI', 256, 54);
-      sctx.fillStyle = '#b48a46';
-      sctx.font = '15px monospace';
-      sctx.fillText('SAN CARLOS DE BARILOCHE · EST. 1938', 256, 92);
-    }
-    const signTex = new THREE.CanvasTexture(signCanvas);
-    signTex.colorSpace = THREE.SRGBColorSpace;
-    this.textures.push(signTex);
+    // 1. "HOTEL NAHUEL HUAPI" flagship carved mahogany & brass crest sign above the desk
+    const signTex = this.artTextures.signLobby;
     const signMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(3.2, 0.78, 0.08),
+      new THREE.BoxGeometry(2.70, 1.52, 0.08),
       new THREE.MeshStandardMaterial({
         map: signTex,
-        roughness: 0.44,
-        metalness: 0.28,
+        roughness: 0.42,
+        metalness: 0.34,
       })
     );
-    signMesh.position.set(0, 3.34, -5.82);
+    signMesh.position.set(0, 3.44, -5.82);
     lobbyDecor.add(signMesh);
 
     // 2. Woven Patagonian lobby rugs with textile bump/normal detail
@@ -1997,9 +2011,8 @@ export class HotelWorld {
 
     // 7. Rich painterly oil landscape painting of Cerro Tronador & Lake Nahuel Huapi (hanging crooked!)
     const frameMat = new THREE.MeshStandardMaterial({ color: 0x3b2416, roughness: 0.56, metalness: 0.18 });
-    const paintTex = createPatagonianPaintingTexture('tronador');
-    this.textures.push(paintTex);
-    const paintMat = new THREE.MeshStandardMaterial({ map: paintTex, roughness: 0.64, metalness: 0.04 });
+    const paintTex = this.artTextures.tronador;
+    const paintMat = new THREE.MeshStandardMaterial({ map: paintTex, roughness: 0.62, metalness: 0.04 });
 
     const makePainting = (x: number, y: number, z: number, rotY: number, crooked = 0) => {
       const g = new THREE.Group();
@@ -2569,28 +2582,26 @@ export class HotelWorld {
 
     // --- 3. WEST TIMBER CORRIDOR STORYTELLING PROPS ---
     // Cracked Cerro Catedral oil painting (env_west_painting at [-22.8, -2.85])
-    const catedralTex = createPatagonianPaintingTexture('catedral_cracked');
-    this.textures.push(catedralTex);
+    const catedralTex = this.artTextures.catedral_cracked;
     const westFrame = new THREE.Group();
     westFrame.position.set(-23.6, 2.15, -3.05);
     westFrame.rotation.z = 0.09;
     westFrame.add(new THREE.Mesh(new THREE.BoxGeometry(1.54, 1.08, 0.06), darkWoodMat));
     const westArt = new THREE.Mesh(
       new THREE.PlaneGeometry(1.36, 0.90),
-      new THREE.MeshStandardMaterial({ map: catedralTex, roughness: 0.52 })
+      new THREE.MeshStandardMaterial({ map: catedralTex, roughness: 0.48 })
     );
     westArt.position.z = 0.036;
     westFrame.add(westArt);
     story.add(westFrame);
 
     // Directional brass corridor sign above Dining Hall door
-    const diningSignTex = createWallPlaqueTexture('COMEDOR PATAGÓNICO', 'ALA OESTE · SALÓN PRINCIPAL');
-    this.textures.push(diningSignTex);
+    const diningSignTex = this.artTextures.signDining;
     const diningPlaque = new THREE.Mesh(
-      new THREE.BoxGeometry(1.55, 0.42, 0.05),
-      new THREE.MeshStandardMaterial({ map: diningSignTex, roughness: 0.44, metalness: 0.28 })
+      new THREE.BoxGeometry(1.28, 0.72, 0.05),
+      new THREE.MeshStandardMaterial({ map: diningSignTex, roughness: 0.42, metalness: 0.30 })
     );
-    diningPlaque.position.set(-26.2, 2.72, -3.06);
+    diningPlaque.position.set(-26.2, 2.86, -3.06);
     story.add(diningPlaque);
 
     // Shattered porcelain vase shards beside west_table_1 ([-20.5, -2.4])
@@ -2724,28 +2735,26 @@ export class HotelWorld {
 
     // --- 5. EAST STAIRWAY GALLERY STORYTELLING PROPS ---
     // Stern 1938 Founders' Portrait (env_east_portrait at [22.0, -3.2])
-    const foundersTex = createPatagonianPaintingTexture('founders');
-    this.textures.push(foundersTex);
+    const foundersTex = this.artTextures.founders;
     const foundersGroup = new THREE.Group();
     foundersGroup.position.set(22.1, 2.25, -3.45);
     foundersGroup.add(new THREE.Mesh(new THREE.BoxGeometry(1.70, 1.24, 0.07), darkWoodMat));
     foundersGroup.add(new THREE.Mesh(new THREE.BoxGeometry(1.52, 1.06, 0.075), brassMat));
     const foundersArt = new THREE.Mesh(
       new THREE.PlaneGeometry(1.42, 0.96),
-      new THREE.MeshStandardMaterial({ map: foundersTex, roughness: 0.58 })
+      new THREE.MeshStandardMaterial({ map: foundersTex, roughness: 0.56 })
     );
     foundersArt.position.z = 0.042;
     foundersGroup.add(foundersArt);
     story.add(foundersGroup);
 
     // Engraved "ADMINISTRACIÓN" plaque above the locked Study door ([26.2, -3.48])
-    const adminSignTex = createWallPlaqueTexture('ADMINISTRACIÓN', 'DIRECCIÓN · SOLO PERSONAL');
-    this.textures.push(adminSignTex);
+    const adminSignTex = this.artTextures.signAdmin;
     const adminPlaque = new THREE.Mesh(
-      new THREE.BoxGeometry(1.48, 0.40, 0.05),
-      new THREE.MeshStandardMaterial({ map: adminSignTex, roughness: 0.42, metalness: 0.30 })
+      new THREE.BoxGeometry(1.28, 0.72, 0.05),
+      new THREE.MeshStandardMaterial({ map: adminSignTex, roughness: 0.40, metalness: 0.34 })
     );
-    adminPlaque.position.set(26.2, 2.72, -3.46);
+    adminPlaque.position.set(26.2, 2.86, -3.46);
     story.add(adminPlaque);
 
     // Brass candlestick & snow-soaked wool scarf on Gallery Side Table ([22.0, 2.7] - offset from First-Aid Spray)
