@@ -1481,21 +1481,82 @@ export class HotelWorld {
       });
     }
 
-    // Build bespoke 3D survival-horror Pickup items (ammo boxes, combat dagger, yerba mate, first-aid spray, ornate keys)
-    for (const def of PICKUPS) {
-      const itemDef = ITEM_CATALOG[def.itemType];
-      const group = buildPickupMesh(def.itemType, itemDef.accentColor);
-      group.position.set(def.pos[0], def.pos[1], def.pos[2]);
-      group.traverse((obj) => {
-        if (obj instanceof THREE.Mesh) {
-          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-          for (const m of mats) {
-            if (m instanceof THREE.MeshStandardMaterial && m.emissiveIntensity > 0) {
-              this.pickupHighlightMats.push({ mat: m, baseEmissive: m.emissiveIntensity });
-            }
+    // Extract existing MateSet (Mate gourd + Thermos flask) from ReceptionDesk GLB so pickups reuse the exact desk models!
+    let deskMateModel: THREE.Group | null = null;
+    let deskTermoModel: THREE.Group | null = null;
+    const receptionDeskTemplate = propTemplates.get('ReceptionDesk');
+    if (receptionDeskTemplate) {
+      const mateSet = receptionDeskTemplate.getObjectByName('MateSet');
+      if (mateSet) {
+        deskMateModel = new THREE.Group();
+        deskTermoModel = new THREE.Group();
+        for (const child of [...mateSet.children]) {
+          if (child.name === 'ThermosFlask') {
+            const clone = child.clone(true);
+            clone.position.set(0, 0, 0);
+            deskTermoModel.add(clone);
+          } else {
+            deskMateModel.add(child.clone(true));
           }
         }
+        // Remove static decorative MateSet from both template and already-placed ReceptionDesk in scene
+        mateSet.removeFromParent();
+      }
+    }
+    const liveMateSet = this.scene.getObjectByName('MateSet');
+    if (liveMateSet) liveMateSet.removeFromParent();
+
+    const applyHighlightClone = (root: THREE.Object3D, hex: number, intensity: number) => {
+      root.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh)) return;
+        obj.castShadow = true;
+        obj.receiveShadow = true;
+        const srcMats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        const cloned = srcMats.map((m) => {
+          if (m instanceof THREE.MeshStandardMaterial) {
+            const cm = m.clone();
+            cm.emissive.setHex(hex);
+            cm.emissiveIntensity = intensity;
+            this.pickupHighlightMats.push({ mat: cm, baseEmissive: intensity });
+            return cm;
+          }
+          return m;
+        });
+        obj.material = Array.isArray(obj.material) ? cloned : cloned[0];
       });
+    };
+
+    // Build bespoke 3D survival-horror Pickup items (grounded flat on their surfaces, color-highlighted in Standard Mode)
+    for (const def of PICKUPS) {
+      const itemDef = ITEM_CATALOG[def.itemType];
+      let group: THREE.Group;
+      if (def.itemType === 'mate' && deskMateModel) {
+        group = deskMateModel.clone(true);
+        applyHighlightClone(group, 0x4ade80, 0.22);
+      } else if (def.itemType === 'termo' && deskTermoModel) {
+        group = deskTermoModel.clone(true);
+        applyHighlightClone(group, 0x38bdf8, 0.18);
+      } else {
+        group = buildPickupMesh(def.itemType, itemDef.accentColor);
+        group.traverse((obj) => {
+          if (obj instanceof THREE.Mesh) {
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            for (const m of mats) {
+              if (m instanceof THREE.MeshStandardMaterial && m.emissiveIntensity > 0) {
+                this.pickupHighlightMats.push({ mat: m, baseEmissive: m.emissiveIntensity });
+              }
+            }
+          }
+        });
+      }
+
+      // Snap exact bounding-box bottom flush onto the supporting surface (zero floating, zero sinking!)
+      group.updateMatrixWorld(true);
+      const b = new THREE.Box3().setFromObject(group);
+      const liftY = Number.isFinite(b.min.y) ? -b.min.y : 0;
+      group.position.set(def.pos[0], def.pos[1] + liftY, def.pos[2]);
+      // Store grounded Y on def.pos[1] equivalent via userData so Pro Mode / resets stay exact
+      group.userData.groundedY = group.position.y;
       this.scene.add(group);
       this.pickups.push({ def, group, collected: false });
     }
@@ -3129,7 +3190,7 @@ export class HotelWorld {
     }
     for (const pk of this.pickups) {
       if (enabled && !pk.collected) {
-        pk.group.position.y = pk.def.pos[1];
+        pk.group.position.y = (pk.group.userData.groundedY as number) ?? pk.def.pos[1];
       }
     }
   }
@@ -3147,15 +3208,10 @@ export class HotelWorld {
       this.dustMotesMat.uniforms.uFlashDir.value.copy(this.tmpFlashDir);
     }
 
-    // Animate pickups (gentle RE bob & rotation in Standard mode; still & grounded in Pro Mode)
+    // Keep all pickups grounded & still on their surfaces (color highlight only in Standard Mode)
     for (const pk of this.pickups) {
       if (pk.collected) continue;
-      if (this.proMode) {
-        pk.group.position.y = pk.def.pos[1];
-      } else {
-        pk.group.position.y = pk.def.pos[1] + Math.sin(elapsed * 3.0 + pk.def.pos[0]) * 0.04;
-        pk.group.rotation.y = elapsed * 1.45;
-      }
+      pk.group.position.y = (pk.group.userData.groundedY as number) ?? pk.def.pos[1];
     }
 
     // Animate unread diary page glints (completely hidden in Pro Mode)

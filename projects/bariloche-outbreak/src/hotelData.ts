@@ -352,7 +352,7 @@ export const PICKUPS: PickupDef[] = [
     room: 'lobby',
     itemType: 'mate',
     qty: 1,
-    pos: [0.95, 1.06, -3.55],
+    pos: [-0.68, 1.15, -3.56],
     label: 'Empty Mate Gourd',
   },
   {
@@ -360,7 +360,7 @@ export const PICKUPS: PickupDef[] = [
     room: 'lobby',
     itemType: 'termo',
     qty: 1,
-    pos: [1.48, 1.06, -3.55],
+    pos: [-0.92, 1.15, -3.62],
     label: 'Empty Thermos',
   },
   {
@@ -368,7 +368,7 @@ export const PICKUPS: PickupDef[] = [
     room: 'lobby',
     itemType: 'ammo_9mm',
     qty: 12,
-    pos: [4.8, 0.85, -4.4],
+    pos: [4.8, 0.78, -4.4],
     label: '9mm Ammo Box (12)',
   },
   {
@@ -376,7 +376,7 @@ export const PICKUPS: PickupDef[] = [
     room: 'west_corridor',
     itemType: 'dagger',
     qty: 1,
-    pos: [-20.5, 0.85, -2.4],
+    pos: [-20.5, 0.78, -2.4],
     label: 'Defensive Dagger',
   },
   {
@@ -384,7 +384,7 @@ export const PICKUPS: PickupDef[] = [
     room: 'west_corridor',
     itemType: 'yerba',
     qty: 1,
-    pos: [-25.5, 0.85, 2.4],
+    pos: [-25.5, 0.78, 2.4],
     label: 'Yerba Mate Package',
   },
   {
@@ -392,7 +392,7 @@ export const PICKUPS: PickupDef[] = [
     room: 'dining_hall',
     itemType: 'kettle',
     qty: 1,
-    pos: [-22.0, 0.35, -24.15],
+    pos: [-22.0, 0.14, -24.15],
     label: 'Cast-Iron Kettle (Pava)',
   },
   {
@@ -400,7 +400,7 @@ export const PICKUPS: PickupDef[] = [
     room: 'dining_hall',
     itemType: 'yerba',
     qty: 1,
-    pos: [-19.4, 0.92, -21.8],
+    pos: [-19.4, 0.80, -21.8],
     label: 'Yerba Mate Package',
   },
   {
@@ -408,7 +408,7 @@ export const PICKUPS: PickupDef[] = [
     room: 'dining_hall',
     itemType: 'study_key',
     qty: 1,
-    pos: [-23.8, 0.92, -20.2],
+    pos: [-23.8, 0.80, -20.2],
     label: 'Manager’s Study Key',
   },
   {
@@ -416,7 +416,7 @@ export const PICKUPS: PickupDef[] = [
     room: 'dining_hall',
     itemType: 'ammo_9mm',
     qty: 15,
-    pos: [-27.2, 0.85, -17.0],
+    pos: [-27.2, 0.78, -17.0],
     label: '9mm Ammo Box (15)',
   },
   {
@@ -424,7 +424,7 @@ export const PICKUPS: PickupDef[] = [
     room: 'east_gallery',
     itemType: 'first_aid',
     qty: 1,
-    pos: [22.0, 0.85, 2.7],
+    pos: [22.0, 0.78, 2.7],
     label: 'First-Aid Spray',
   },
   {
@@ -432,7 +432,7 @@ export const PICKUPS: PickupDef[] = [
     room: 'study',
     itemType: 'master_key',
     qty: 1,
-    pos: [23.2, 0.90, -22.2],
+    pos: [23.2, 0.80, -22.2],
     label: 'Courtyard Master Key',
   },
   {
@@ -440,7 +440,7 @@ export const PICKUPS: PickupDef[] = [
     room: 'study',
     itemType: 'ammo_9mm',
     qty: 12,
-    pos: [17.6, 0.85, -23.6],
+    pos: [17.6, 0.78, -23.6],
     label: '9mm Ammo Box (12)',
   },
 ];
