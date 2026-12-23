@@ -229,9 +229,18 @@ function createBlizzardWindowMaterial(swayAmp = 0.014, mistStrength = 0.22): THR
     },
     vertexShader: `
       varying vec2 vUv;
+      varying vec3 vWorldPos;
+      varying vec3 vLocalRight;
+      varying vec3 vLocalUp;
+      varying vec3 vLocalNormal;
       void main() {
         vUv = uv;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        vec4 worldPos = modelMatrix * vec4(position, 1.0);
+        vWorldPos = worldPos.xyz;
+        vLocalRight = normalize((modelMatrix * vec4(1.0, 0.0, 0.0, 0.0)).xyz);
+        vLocalUp = normalize((modelMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+        vLocalNormal = normalize((modelMatrix * vec4(0.0, 0.0, 1.0, 0.0)).xyz);
+        gl_Position = projectionMatrix * viewMatrix * worldPos;
       }
     `,
     fragmentShader: `
@@ -241,6 +250,10 @@ function createBlizzardWindowMaterial(swayAmp = 0.014, mistStrength = 0.22): THR
       uniform float uSwayAmp;
       uniform float uMistStrength;
       varying vec2 vUv;
+      varying vec3 vWorldPos;
+      varying vec3 vLocalRight;
+      varying vec3 vLocalUp;
+      varying vec3 vLocalNormal;
 
       float hash(vec2 p) {
         return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
@@ -272,26 +285,31 @@ function createBlizzardWindowMaterial(swayAmp = 0.014, mistStrength = 0.22): THR
         vec2 uv = vUv;
         float t = uTime;
 
+        // 3D camera-to-pane view ray projected into window tangent space (true perspective parallax!)
+        vec3 viewDirW = normalize(vWorldPos - cameraPosition);
+        float vz = max(0.26, abs(dot(viewDirW, vLocalNormal)));
+        vec2 pDir = vec2(dot(viewDirW, vLocalRight), dot(viewDirW, vLocalUp)) / vz;
+        pDir = clamp(pDir, vec2(-1.15), vec2(1.15));
+
         // Seamless periodic looping wind gust (8-second cycle: 2*pi/8)
         float loopW = t * 0.785398;
         float gustWave = sin(loopW) * 0.62 + sin(loopW * 2.0 + 0.9) * 0.28 + sin(loopW * 3.0) * 0.10;
 
         vec3 col;
         if (uHasMap > 0.5) {
+          // Overscan zoom (0.76) gives generous room for view-ray parallax & sway with zero edge clipping
+          vec2 baseUv = (uv - 0.5) * 0.76 + 0.5 + pDir * 0.092;
+
           // Organic wind sway anchored at the ground (scaled by uSwayAmp so rigid stone/timber stay solid!)
           float heightMask = smoothstep(0.05, 0.92, uv.y);
           float rippleAmp = uSwayAmp * 0.32;
           float branchRipple = sin(uv.y * 14.0 + loopW * 2.0) * rippleAmp + cos(uv.x * 9.0 - loopW * 2.0) * (rippleAmp * 0.65);
-          vec2 swayUv = uv;
-          swayUv.x += (gustWave * uSwayAmp + branchRipple) * heightMask;
-          swayUv.y += sin(uv.x * 6.0 + loopW) * (uSwayAmp * 0.2) * heightMask;
-          // Slight overscan zoom so edges never clamp-stretch during sway
-          float zoom = mix(1.0, 0.94, clamp(uSwayAmp / 0.014, 0.0, 1.0));
-          swayUv = (swayUv - 0.5) * zoom + 0.5;
-          col = texture2D(uMap, clamp(swayUv, 0.002, 0.998)).rgb;
+          baseUv.x += (gustWave * uSwayAmp + branchRipple) * heightMask;
+          baseUv.y += sin(uv.x * 6.0 + loopW) * (uSwayAmp * 0.2) * heightMask;
+          col = texture2D(uMap, clamp(baseUv, 0.002, 0.998)).rgb;
 
           // Subtle cold moonlit blizzard mist sweeping through the exterior scene
-          float haze = noise(vec2(uv.x * 2.6 + t * 0.24, uv.y * 2.2 - t * 0.05));
+          float haze = noise(vec2(uv.x * 2.6 + pDir.x * 0.4 + t * 0.24, uv.y * 2.2 - t * 0.05));
           float valleyBand = smoothstep(0.10, 0.80, uv.y);
           col = mix(col, vec3(0.26, 0.38, 0.52), haze * uMistStrength * valleyBand);
         } else {
@@ -301,10 +319,10 @@ function createBlizzardWindowMaterial(swayAmp = 0.014, mistStrength = 0.22): THR
           col = mix(skyLow, skyTop, smoothstep(0.0, 1.0, uv.y));
         }
 
-        // Three parallax layers of slanting blizzard snow streaks across the exterior trees
-        float sFar = snowLayer(uv + vec2(0.11, 0.53), 36.0, 1.8, 3.2, t);
-        float sMid = snowLayer(uv, 22.0, 3.2, 5.2, t);
-        float sNear = snowLayer(uv + vec2(0.41, 0.23), 13.0, 5.0, 7.8, t);
+        // Three parallax-shifted layers of slanting blizzard snow streaks across the exterior depth
+        float sFar = snowLayer(uv + pDir * 0.05 + vec2(0.11, 0.53), 36.0, 1.8, 3.2, t);
+        float sMid = snowLayer(uv + pDir * 0.12, 22.0, 3.2, 5.2, t);
+        float sNear = snowLayer(uv + pDir * 0.21 + vec2(0.41, 0.23), 13.0, 5.0, 7.8, t);
         col += vec3(0.72, 0.86, 1.0) * (sFar * 0.28 + sMid * 0.44 + sNear * 0.52);
 
         // Crystalline frost rime creeping inward from glass borders & mullion edges
@@ -315,6 +333,10 @@ function createBlizzardWindowMaterial(swayAmp = 0.014, mistStrength = 0.22): THR
         float centerFrost = smoothstep(0.62, 0.94, frostNoise) * 0.14;
         float totalFrost = clamp(frostMask * 0.68 + centerFrost, 0.0, 0.75);
         col = mix(col, vec3(0.56, 0.76, 0.94), totalFrost * 0.48);
+
+        // Subtle icy glass Fresnel sheen at oblique camera angles so panes feel like real recessed glass
+        float fresnel = pow(1.0 - clamp(vz, 0.0, 1.0), 3.0);
+        col = mix(col, vec3(0.42, 0.56, 0.72), fresnel * 0.26);
 
         // Gentle moonlight cloud luminance pulse matching the wind gusts
         float gustLum = 0.96 + 0.09 * gustWave + 0.04 * sin(loopW * 4.0);

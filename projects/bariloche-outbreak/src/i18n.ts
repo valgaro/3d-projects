@@ -643,9 +643,13 @@ export const DOOR_TEXT_ES: Record<string, { label: string; lockedMessage?: strin
 };
 
 export const PICKUP_LABELS_ES: Record<string, string> = {
+  pk_lobby_mate: 'Mate Vacío',
+  pk_lobby_termo: 'Termo Vacío',
   pk_lobby_ammo: 'Caja de Munición 9mm (12)',
   pk_west_dagger: 'Puñal Defensivo',
-  pk_west_herb: 'Hierba Verde Andina',
+  pk_west_yerba: 'Paquete de Yerba Mate',
+  pk_dining_kettle: 'Pava de Hierro',
+  pk_dining_yerba: 'Paquete de Yerba Mate',
   pk_dining_study_key: 'Llave del Estudio',
   pk_dining_ammo: 'Caja de Munición 9mm (15)',
   pk_east_first_aid: 'Aerosol de Primeros Auxilios',

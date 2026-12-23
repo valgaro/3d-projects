@@ -796,7 +796,7 @@ export class GameUI {
             : 'MODE: STANDARD';
     }
     if (this.btnHudPro) {
-      this.btnHudPro.textContent = this.proMode ? 'PRO' : 'STD';
+      this.btnHudPro.textContent = this.proMode ? 'PRO' : this.lang === 'es' ? 'EST' : 'STD';
       this.btnHudPro.style.borderColor = this.proMode ? '#f59e0b' : '';
       this.btnHudPro.style.color = this.proMode ? '#fbbf24' : '';
     }
