@@ -278,8 +278,75 @@ export class VintageRadioAudio {
   private trackSource: MediaElementAudioSourceNode | null = null;
   private trackReady = false;
   private trackFailed = false;
+  private lastPlayAttempt = 0;
 
   private readonly tmpCamRight = new THREE.Vector3();
+
+  private initTrack(ctx: AudioContext, preBus: GainNode): void {
+    if (typeof Audio === 'undefined' || typeof ctx.createMediaElementSource !== 'function') {
+      return;
+    }
+    try {
+      if (this.trackEl) {
+        this.trackEl.pause();
+        this.trackEl.src = '';
+      }
+      if (this.trackSource) {
+        this.trackSource.disconnect();
+        this.trackSource = null;
+      }
+      const el = new Audio('assets/audio/Un_nombre_sin_llamar.mp3');
+      el.loop = true;
+      el.preload = 'auto';
+      el.addEventListener('canplay', () => {
+        this.trackReady = true;
+        this.trackFailed = false;
+      });
+      el.addEventListener('ended', () => {
+        // Explicit loop safeguard in case a browser ignores el.loop on MediaElementAudioSourceNode
+        el.currentTime = 0;
+        el.play().catch(() => { /* retry in update */ });
+      });
+      el.addEventListener('error', () => {
+        this.trackFailed = true;
+        this.trackReady = false;
+      });
+      const srcNode = ctx.createMediaElementSource(el);
+      const trackGain = ctx.createGain();
+      trackGain.gain.value = 0.92;
+      srcNode.connect(trackGain).connect(preBus);
+      this.trackEl = el;
+      this.trackSource = srcNode;
+      this.trackFailed = false;
+      this.nodes.push(srcNode, trackGain);
+      el.play().catch(() => {
+        // Will retry cleanly in update() once AudioContext is running after user gesture
+      });
+    } catch {
+      this.trackFailed = true;
+    }
+  }
+
+  /** Restarts the looping radio song cleanly from the beginning (called on New Game / Restart). */
+  restart(): void {
+    if (!this.ctx || !this.preBus) return;
+    this.lastPlayAttempt = 0;
+    if (!this.trackEl || this.trackFailed) {
+      this.trackFailed = false;
+      this.initTrack(this.ctx, this.preBus);
+      return;
+    }
+    try {
+      this.trackEl.loop = true;
+      this.trackEl.currentTime = 0;
+      if (this.ctx.state === 'running') {
+        this.trackEl.play().catch(() => { /* retry in update */ });
+      }
+    } catch {
+      this.trackFailed = false;
+      this.initTrack(this.ctx, this.preBus);
+    }
+  }
 
   start(
     ctx: AudioContext,
@@ -287,13 +354,16 @@ export class VintageRadioAudio {
     initialRoom: RoomId,
     sfxBus?: GainNode | null
   ): void {
-    if (this.started) return;
+    if (this.started) {
+      this.restart();
+      return;
+    }
     this.started = true;
     this.ctx = ctx;
     this.sfxBus = sfxBus ?? destinationBus;
 
     try {
-      // 1. Pre-mix bus where all chacarera instruments + static enter the radio speaker
+      // 1. Pre-mix bus where the chacarera track + static enter the radio speaker
       const preBus = ctx.createGain();
       preBus.gain.value = 0.95;
       this.preBus = preBus;
@@ -346,7 +416,7 @@ export class VintageRadioAudio {
       }
       this.nodes.push(preBus, shaper, hp, lp, midPeak, spatialGain);
 
-      // 5. Short white-noise buffer reused for bombo rim/rasgueo & investigator cues
+      // 5. Short white-noise buffer reused for investigator cues
       const nLen = Math.floor(ctx.sampleRate * 0.16);
       const nBuf = ctx.createBuffer(1, nLen, ctx.sampleRate);
       const nData = nBuf.getChannelData(0);
@@ -387,37 +457,12 @@ export class VintageRadioAudio {
       this.nodes.push(staticSrc, staticBp, staticGain);
 
       // 7. Stream real Spanish melancholic chacarera ("Un nombre sin llamar") through the AM radio chain
-      if (typeof Audio !== 'undefined' && typeof ctx.createMediaElementSource === 'function') {
-        const el = new Audio('assets/audio/Un_nombre_sin_llamar.mp3');
-        el.loop = true;
-        el.preload = 'auto';
-        el.crossOrigin = 'anonymous';
-        el.addEventListener('canplay', () => {
-          this.trackReady = true;
-        });
-        el.addEventListener('error', () => {
-          this.trackFailed = true;
-          this.trackReady = false;
-        });
-        const srcNode = ctx.createMediaElementSource(el);
-        const trackGain = ctx.createGain();
-        trackGain.gain.value = 0.92;
-        srcNode.connect(trackGain).connect(preBus);
-        this.trackEl = el;
-        this.trackSource = srcNode;
-        this.nodes.push(srcNode, trackGain);
-        el.play().catch(() => {
-          // Will retry gently in update() once AudioContext is running after user gesture
-        });
-      } else {
-        this.trackFailed = true;
-      }
+      this.initTrack(ctx, preBus);
 
       this.nextStepTime = ctx.currentTime + 0.08;
       this.barIndex = 0;
       this.stepInBar = 0;
     } catch {
-      this.trackFailed = true;
       // Non-fatal if WebAudio context is restricted
     }
   }
@@ -490,34 +535,19 @@ export class VintageRadioAudio {
 
     if (ctx.state !== 'running') return;
 
-    // Prefer streaming "Un nombre sin llamar" MP3; fall back to procedural synth only if loading fails
-    if (this.trackEl && !this.trackFailed) {
-      if (this.trackEl.paused) {
-        this.trackEl.play().catch(() => {
-          /* ignore autoplay rejections until next interaction */
-        });
-      }
+    // Always loop "Un nombre sin llamar" MP3 — never fall back to the basic synth music
+    if (this.trackFailed && now - this.lastPlayAttempt > 2.0) {
+      this.lastPlayAttempt = now;
+      this.initTrack(ctx, this.preBus);
       return;
     }
-
-    // Catch up cleanly if returning from pause or another room
-    if (this.nextStepTime < now - 0.15) {
-      this.nextStepTime = now + 0.04;
+    if (this.trackEl && this.trackEl.paused && now - this.lastPlayAttempt > 0.5) {
+      this.lastPlayAttempt = now;
+      this.trackEl.play().catch(() => {
+        /* ignore autoplay rejections until next interaction */
+      });
     }
-
-    // Lookahead scheduler (0.18s ahead)
-    const lookahead = now + 0.18;
-    while (this.nextStepTime < lookahead) {
-      this.scheduleStep(this.nextStepTime, this.barIndex, this.stepInBar);
-      // Tiny human micro-swing on off-beats for folk groove
-      const swing = this.stepInBar % 2 === 1 ? 0.005 : -0.005;
-      this.nextStepTime += STEP_SEC + swing;
-      this.stepInBar++;
-      if (this.stepInBar >= 6) {
-        this.stepInBar = 0;
-        this.barIndex = (this.barIndex + 1) % CHACARERA_SCORE.length;
-      }
-    }
+    return;
   }
 
   /**

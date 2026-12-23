@@ -1255,6 +1255,7 @@ export class BarilocheGame {
 
   startNewGame(): void {
     this.unlockAudio();
+    this.vintageRadio.restart();
     void deleteState(SAVE_KEY);
     this.savedCheckpointAvailable = false;
 
