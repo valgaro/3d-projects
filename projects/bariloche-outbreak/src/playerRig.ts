@@ -1828,12 +1828,22 @@ export class PlayerSkeletalRig {
     if (this.pistolGroup) this.pistolGroup.visible = input.daggerTimer <= 0;
     if (this.daggerGroup) this.daggerGroup.visible = input.daggerTimer > 0;
 
-    const shoveAmt = input.shoveTimer > 0 ? Math.sin((input.shoveTimer / 0.32) * Math.PI) : 0;
+    // Explosive RE shove curve: rapid snap-out (0..0.28), brief thrust hold (0.28..0.55), snappy retract (0.55..1.0)
+    const shoveRaw = input.shoveTimer > 0 ? 1 - Math.min(1, input.shoveTimer / 0.30) : 0;
+    const shoveAmt =
+      input.shoveTimer > 0
+        ? shoveRaw < 0.28
+          ? Math.sin((shoveRaw / 0.28) * Math.PI * 0.5)
+          : shoveRaw < 0.55
+            ? 1.0
+            : Math.cos(((shoveRaw - 0.55) / 0.45) * Math.PI * 0.5)
+        : 0;
     const daggerAmt = input.daggerTimer > 0 ? Math.sin((input.daggerTimer / 0.48) * Math.PI) : 0;
     const reloadPhase =
       input.reloadTimer > 0 ? 1 - input.reloadTimer / Math.max(0.01, input.reloadDuration) : 0;
     const reloadAmt = input.reloadTimer > 0 ? Math.sin(reloadPhase * Math.PI) : 0;
-    const grabStruggle = input.grabbed ? Math.sin(this.idleClock * 15.5) * 0.15 : 0;
+    const grabStruggle = input.grabbed ? Math.sin(this.idleClock * 16.0) * 0.17 : 0;
+    const grabBrace = input.grabbed ? 1.0 : 0.0;
     const interactAmt = this.interactTimer > 0 ? Math.sin((this.interactTimer / 0.72) * Math.PI) : 0;
 
     // Subtle tense breathing & watchful head micro-scan in the dark hotel
@@ -1841,28 +1851,29 @@ export class PlayerSkeletalRig {
     const idleHeadScan =
       (1 - this.aimBlend) * (1 - this.moveBlend * 0.75) * Math.sin(this.idleClock * 0.85) * 0.10;
 
-    // 3. Spine_03 & Head refinement for aiming, recoil, shove, dagger, grab struggle & breathing
+    // 3. Spine_03 & Head refinement for aiming, recoil, explosive shove, dagger, grab struggle & breathing
     const upperOverrideWeight = Math.max(
       this.aimBlend * 0.78,
-      shoveAmt * 0.9,
+      shoveAmt * 0.96,
       daggerAmt * 0.9,
       reloadAmt * 0.42,
-      input.grabbed ? 0.72 : 0,
+      input.grabbed ? 0.88 : 0,
       0.18
     );
-    const spineLean = 0.03 + breathPitch + shoveAmt * 0.22 - input.recoilKick * 0.06;
+    const spineLean =
+      0.03 + breathPitch + shoveAmt * 0.34 - grabBrace * 0.18 - input.recoilKick * 0.06;
     const spineTwist = -this.aimBlend * 0.16 + daggerAmt * 0.44 + grabStruggle;
-    const spineRoll = grabStruggle * 0.35;
+    const spineRoll = grabStruggle * 0.42;
     this.overrideBoneCharPose('spine_03', spineLean, spineTwist, spineRoll, upperOverrideWeight);
     this.overrideBoneCharPose(
       'Head',
-      -0.02 - input.recoilKick * 0.055 - breathPitch * 0.5,
-      this.aimBlend * 0.16 + idleHeadScan,
-      grabStruggle * 0.22,
-      Math.max(this.aimBlend * 0.85, input.recoilKick * 0.82, 0.25)
+      -0.02 - input.recoilKick * 0.055 - breathPitch * 0.5 - shoveAmt * 0.16 - grabBrace * 0.14,
+      this.aimBlend * 0.16 + idleHeadScan - grabStruggle * 0.25,
+      grabStruggle * 0.28,
+      Math.max(this.aimBlend * 0.85, input.recoilKick * 0.82, shoveAmt * 0.8, grabBrace * 0.75, 0.25)
     );
 
-    // 4. Left Arm (hand_l holds tactical flashlight forward with natural search sweep & Harries aim support)
+    // 4. Left Arm (hand_l holds tactical flashlight forward; shields chest when grabbed; drives forward on shove!)
     const idleFlashSweepYaw =
       (1 - this.aimBlend) *
       (1 - this.moveBlend * 0.65) *
@@ -1873,8 +1884,7 @@ export class PlayerSkeletalRig {
     let lShY = idleFlashSweepYaw;
     let lShZ = 0.06;
     let lElX = -1.10 - walkArmBob * 0.6;
-    // Yield slightly during real Pistol_Reload / Interact mocap so hands visibly perform the action
-    let lWeight = Math.max(0.88, this.aimBlend * 0.95, shoveAmt * 0.95);
+    let lWeight = Math.max(0.88, this.aimBlend * 0.95, shoveAmt * 0.98, grabBrace * 0.92);
     if (reloadAmt > 0.05) lWeight = THREE.MathUtils.lerp(lWeight, 0.44, reloadAmt);
     if (interactAmt > 0.05) lWeight = THREE.MathUtils.lerp(lWeight, 0.55, interactAmt);
 
@@ -1891,23 +1901,32 @@ export class PlayerSkeletalRig {
       lShZ = THREE.MathUtils.lerp(lShZ, -0.34, reloadAmt);
       lElX = THREE.MathUtils.lerp(lElX, -1.12, reloadAmt);
     }
+    if (grabBrace > 0.01) {
+      // Raise left forearm across chest pushing against the zombie's grip
+      lShX = -1.18 + grabStruggle * 0.45;
+      lShY = -0.32;
+      lShZ = -0.24;
+      lElX = -1.05;
+    }
     if (shoveAmt > 0.01) {
-      lShX = THREE.MathUtils.lerp(lShX, -1.42, shoveAmt);
-      lShY = THREE.MathUtils.lerp(lShY, 0.0, shoveAmt);
-      lShZ = THREE.MathUtils.lerp(lShZ, -0.10, shoveAmt);
-      lElX = THREE.MathUtils.lerp(lElX, -0.18, shoveAmt);
+      // Explosive two-handed push straight out into the zombie's chest!
+      lShX = THREE.MathUtils.lerp(lShX, -1.52, shoveAmt);
+      lShY = THREE.MathUtils.lerp(lShY, -0.08, shoveAmt);
+      lShZ = THREE.MathUtils.lerp(lShZ, -0.14, shoveAmt);
+      lElX = THREE.MathUtils.lerp(lElX, -0.10, shoveAmt);
     }
     this.overrideBoneCharPose('upperarm_l', lShX, lShY, lShZ, lWeight);
     this.overrideBoneCharPose('lowerarm_l', lElX, 0, 0, lWeight);
-    this.overrideBoneCharPose('hand_l', 0, 0, 0, lWeight);
+    this.overrideBoneCharPose('hand_l', shoveAmt * -0.45, 0, 0, lWeight);
 
-    // 5. Right Arm (hand_r holds 9mm pistol in low-ready, snapping dead-level forward on aim!)
-    let rWeight = Math.max(0.76, this.aimBlend * 0.96, shoveAmt * 0.94, daggerAmt * 0.96);
+    // 5. Right Arm (hand_r holds 9mm pistol; braces defensively when grabbed; drives forward on shove!)
+    let rWeight = Math.max(0.76, this.aimBlend * 0.96, shoveAmt * 0.98, daggerAmt * 0.96, grabBrace * 0.90);
     if (reloadAmt > 0.05) rWeight = THREE.MathUtils.lerp(rWeight, 0.42, reloadAmt);
     if (interactAmt > 0.05) rWeight = THREE.MathUtils.lerp(rWeight, 0.28, interactAmt);
 
     const recoilAngle = input.recoilKick * 0.25;
     let rShX = -0.24 - walkArmBob * 0.8;
+    let rShY = 0;
     let rShZ = -0.06;
     let rElX = -0.66 + walkArmBob * 0.5;
     let rHandX = 0;
@@ -1924,11 +1943,20 @@ export class PlayerSkeletalRig {
       rElX = THREE.MathUtils.lerp(rElX, -0.95, reloadAmt);
       rHandX = 0;
     }
+    if (grabBrace > 0.01) {
+      // Brace right forearm up pushing zombie's right shoulder away
+      rShX = -1.14 - grabStruggle * 0.45;
+      rShY = 0.28;
+      rShZ = 0.22;
+      rElX = -1.02;
+      rHandX = -0.2;
+    }
     if (shoveAmt > 0.01) {
-      rShX = THREE.MathUtils.lerp(rShX, -1.42, shoveAmt);
-      rShZ = THREE.MathUtils.lerp(rShZ, 0.10, shoveAmt);
-      rElX = THREE.MathUtils.lerp(rElX, -0.18, shoveAmt);
-      rHandX = 0;
+      rShX = THREE.MathUtils.lerp(rShX, -1.52, shoveAmt);
+      rShY = THREE.MathUtils.lerp(rShY, 0.08, shoveAmt);
+      rShZ = THREE.MathUtils.lerp(rShZ, 0.14, shoveAmt);
+      rElX = THREE.MathUtils.lerp(rElX, -0.10, shoveAmt);
+      rHandX = -0.45 * shoveAmt;
     }
     if (daggerAmt > 0.01) {
       rShX = THREE.MathUtils.lerp(rShX, -1.58, daggerAmt);
@@ -1937,7 +1965,7 @@ export class PlayerSkeletalRig {
       rHandX = 0;
     }
 
-    this.overrideBoneCharPose('upperarm_r', rShX, 0, rShZ, rWeight);
+    this.overrideBoneCharPose('upperarm_r', rShX, rShY, rShZ, rWeight);
     this.overrideBoneCharPose('lowerarm_r', rElX, 0, 0, rWeight);
     this.overrideBoneCharPose('hand_r', rHandX, 0, 0, rWeight);
 

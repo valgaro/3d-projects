@@ -1187,6 +1187,7 @@ export class HotelWorld {
       weaponPropsGltf,
       guestGltf,
       staffGltf,
+      zombieAnimsGltf,
     ] = await Promise.all([
       loadTex('assets/textures/timber_wall.jpg', true),
       loadTex('assets/textures/timber_wall_normal.jpg', false),
@@ -1206,6 +1207,7 @@ export class HotelWorld {
       gltfLoader.loadAsync('assets/models/gendarme.glb'),
       gltfLoader.loadAsync('assets/models/zombie_tourist_rigged.glb'),
       gltfLoader.loadAsync('assets/models/zombie_staff_rigged.glb'),
+      gltfLoader.loadAsync('assets/models/zombie_anims.glb'),
     ]);
 
     const pbr: PBRTextureSet = {
@@ -1276,13 +1278,18 @@ export class HotelWorld {
     this.scene.add(this.playerRig.root);
 
     // Build upgraded rigged Bariloche Zombies (Hotel Staff & Winter Ski Tourist)
+    const zombieRetargetSource = {
+      scene: zombieAnimsGltf.scene,
+      clips: zombieAnimsGltf.animations,
+    };
     for (const def of ENEMY_SPAWNS) {
       const tpl = def.variant === 'staff' ? staffGltf : guestGltf;
       const skeletalRig = new ZombieSkeletalRig(
         def.variant,
         tpl.scene,
         tpl.animations,
-        this.contactShadowMat
+        this.contactShadowMat,
+        zombieRetargetSource
       );
       skeletalRig.root.position.set(def.pos[0], 0, def.pos[2]);
       skeletalRig.root.rotation.y = def.yaw;

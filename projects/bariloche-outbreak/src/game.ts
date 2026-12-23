@@ -64,6 +64,9 @@ interface EnemyCombatMeta {
   flinchTimer: number;
   lungeTimer: number;
   lungeCooldown: number;
+  kbVx: number;
+  kbVz: number;
+  kbTimer: number;
 }
 
 type ExtendedGameUI = GameUI & {
@@ -253,7 +256,15 @@ export class BarilocheGame {
   private getEnemyMeta(id: string): EnemyCombatMeta {
     let meta = this.enemyCombat.get(id);
     if (!meta) {
-      meta = { staggerAccum: 0, flinchTimer: 0, lungeTimer: 0, lungeCooldown: 0 };
+      meta = {
+        staggerAccum: 0,
+        flinchTimer: 0,
+        lungeTimer: 0,
+        lungeCooldown: 0,
+        kbVx: 0,
+        kbVz: 0,
+        kbTimer: 0,
+      };
       this.enemyCombat.set(id, meta);
     }
     return meta;
@@ -1850,24 +1861,15 @@ export class BarilocheGame {
       jitter: 0.08,
     });
 
-    // Push zombie back along shot/shove direction (Winter Tourists are heavier & resist knockback)
-    const effectiveKb = isGuest && !opts.isMelee ? knockback * 0.72 : knockback;
+    // Apply smooth velocity-driven pushback impulse instead of instant 1-frame teleport!
+    const effectiveKb = isGuest && !opts.isMelee ? knockback * 0.76 : knockback;
     const dx = z.x - this.playerX;
     const dz = z.z - this.playerZ;
     const len = Math.max(0.01, Math.hypot(dx, dz));
-    const room = ROOMS[z.def.room];
-    const halfW = room.size[0] * 0.5 - 0.6;
-    const halfD = room.size[2] * 0.5 - 0.6;
-    z.x = THREE.MathUtils.clamp(
-      z.x + (dx / len) * effectiveKb,
-      room.center[0] - halfW,
-      room.center[0] + halfW
-    );
-    z.z = THREE.MathUtils.clamp(
-      z.z + (dz / len) * effectiveKb,
-      room.center[2] - halfD,
-      room.center[2] + halfD
-    );
+    const speedScale = opts.isMelee ? 5.6 : 4.8;
+    meta.kbVx = (dx / len) * effectiveKb * speedScale;
+    meta.kbVz = (dz / len) * effectiveKb * speedScale;
+    meta.kbTimer = Math.max(meta.kbTimer, opts.isMelee ? 0.42 : 0.28);
 
     if (z.hp <= 0) {
       z.alive = false;
@@ -2954,6 +2956,50 @@ export class BarilocheGame {
         }
       }
 
+      // Apply smooth exponential-friction pushback velocity (shoves, crits, break-free)
+      if (meta.kbTimer > 0 || Math.hypot(meta.kbVx, meta.kbVz) > 0.04) {
+        meta.kbTimer = Math.max(0, meta.kbTimer - dt);
+        z.x = THREE.MathUtils.clamp(
+          z.x + meta.kbVx * dt,
+          room.center[0] - halfW,
+          room.center[0] + halfW
+        );
+        z.z = THREE.MathUtils.clamp(
+          z.z + meta.kbVz * dt,
+          room.center[2] - halfD,
+          room.center[2] + halfD
+        );
+        const drag = Math.exp(-6.2 * dt);
+        meta.kbVx *= drag;
+        meta.kbVz *= drag;
+      }
+
+      // Tight face-to-face clinch alignment while grabbing the player!
+      if (isGrabbing) {
+        const clinchDist = 0.66;
+        const pfx = Math.sin(this.playerYaw);
+        const pfz = Math.cos(this.playerYaw);
+        const targetX = THREE.MathUtils.clamp(
+          this.playerX + pfx * clinchDist,
+          room.center[0] - halfW,
+          room.center[0] + halfW
+        );
+        const targetZ = THREE.MathUtils.clamp(
+          this.playerZ + pfz * clinchDist,
+          room.center[2] - halfD,
+          room.center[2] + halfD
+        );
+        const snap = Math.min(1, dt * 11);
+        z.x += (targetX - z.x) * snap;
+        z.z += (targetZ - z.z) * snap;
+        // Face zombie straight at the player
+        const faceYaw = Math.atan2(this.playerX - z.x, this.playerZ - z.z);
+        let yd = faceYaw - z.yaw;
+        while (yd > Math.PI) yd -= Math.PI * 2;
+        while (yd < -Math.PI) yd += Math.PI * 2;
+        z.yaw += yd * Math.min(1, dt * 14);
+      }
+
       // Smoothly blend zombie animation states
       const blendRate = Math.min(1, dt * 8);
       z.moveBlend += ((moving ? 1 : 0) - z.moveBlend) * blendRate;
@@ -2966,6 +3012,12 @@ export class BarilocheGame {
       rig.root.rotation.set(0, z.yaw, 0);
 
       if (z.skeletalRig) {
+        const biteDur = z.def.variant === 'guest' ? 1.12 : 0.95;
+        const grabBitePhase = isGrabbing
+          ? THREE.MathUtils.clamp(1 - this.grabBiteTimer / biteDur, 0, 1)
+          : 0;
+        const knockbackAmt = THREE.MathUtils.clamp(meta.kbTimer / 0.42, 0, 1);
+
         z.skeletalRig.update({
           dt,
           alive: true,
@@ -2974,6 +3026,8 @@ export class BarilocheGame {
           grabbing: isGrabbing,
           elapsedSec: this.elapsedPlaySec,
           seed: z.def.pos[0],
+          grabBitePhase,
+          knockbackAmt,
         });
         continue;
       }

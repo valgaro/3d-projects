@@ -9,6 +9,10 @@ export interface ZombieAnimInput {
   grabbing: boolean;
   elapsedSec: number;
   seed: number;
+  /** 0..1 progress toward the next bite during a grab clinch (triggers wind-up & snap lunge). */
+  grabBitePhase?: number;
+  /** 0..1 intensity of active pushback/shove knockback sliding across the floor. */
+  knockbackAmt?: number;
 }
 
 interface ZombiePbrSet {
@@ -783,6 +787,190 @@ function getSharedZombieTextures(variant: 'staff' | 'guest'): SharedZombieTextur
   return entry;
 }
 
+const ZOMBIE_BONE_MAP: ReadonlyArray<[string, string[]]> = [
+  ['pelvis', ['Hips']],
+  ['spine_01', ['Abdomen']],
+  ['spine_02', ['Torso']],
+  ['spine_03', ['Chest']],
+  ['neck_01', ['Neck']],
+  ['Head', ['Head']],
+  ['clavicle_l', ['ShoulderL', 'Shoulder.L', 'Shoulder_L']],
+  ['upperarm_l', ['UpperArmL', 'UpperArm.L', 'UpperArm_L']],
+  ['lowerarm_l', ['LowerArmL', 'LowerArm.L', 'LowerArm_L']],
+  ['hand_l', ['WristL', 'Wrist.L', 'Wrist_L']],
+  ['clavicle_r', ['ShoulderR', 'Shoulder.R', 'Shoulder_R']],
+  ['upperarm_r', ['UpperArmR', 'UpperArm.R', 'UpperArm_R']],
+  ['lowerarm_r', ['LowerArmR', 'LowerArm.R', 'LowerArm_R']],
+  ['hand_r', ['WristR', 'Wrist.R', 'Wrist_R']],
+  ['thigh_l', ['UpperLegL', 'UpperLeg.L', 'UpperLeg_L']],
+  ['calf_l', ['LowerLegL', 'LowerLeg.L', 'LowerLeg_L']],
+  ['foot_l', ['FootL', 'Foot.L', 'Foot_L']],
+  ['thigh_r', ['UpperLegR', 'UpperLeg.R', 'UpperLeg_R']],
+  ['calf_r', ['LowerLegR', 'LowerLeg.R', 'LowerLeg_R']],
+  ['foot_r', ['FootR', 'Foot.R', 'Foot_R']],
+];
+
+interface ZombieBoneRest {
+  bone: THREE.Object3D;
+  restQuat: THREE.Quaternion;
+  restWorldQuat: THREE.Quaternion;
+  restWorldQuatInv: THREE.Quaternion;
+}
+
+const _zEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+const _zQuatA = new THREE.Quaternion();
+const _zQuatB = new THREE.Quaternion();
+const _zQuatC = new THREE.Quaternion();
+const _zParentW = new THREE.Quaternion();
+const _zParentWInv = new THREE.Quaternion();
+const _zCurrW = new THREE.Quaternion();
+const _zVecA = new THREE.Vector3();
+const _zVecB = new THREE.Vector3();
+const _zVecC = new THREE.Vector3();
+
+/**
+ * Retargets a Quaternius UAL 65-bone mocap clip (zombie_anims.glb) onto a
+ * Quaternius Ultimate Modular Men 62-bone skeleton (Business_Man / Adventurer)
+ * using exact world-space rotation deltas so arms, spine & legs never twist.
+ */
+function retargetUalClipToZombie(
+  clip: THREE.AnimationClip,
+  srcScene: THREE.Object3D,
+  dstModel: THREE.Object3D
+): THREE.AnimationClip | null {
+  const srcClone = SkeletonUtils.clone(srcScene);
+  srcClone.updateMatrixWorld(true);
+  dstModel.updateMatrixWorld(true);
+
+  const srcRestW = new Map<string, THREE.Quaternion>();
+  const dstBones = new Map<string, { bone: THREE.Object3D; refW: THREE.Quaternion }>();
+  const srcNodes = new Map<string, THREE.Object3D>();
+
+  for (const [srcName, dstCandidates] of ZOMBIE_BONE_MAP) {
+    const sNode = srcClone.getObjectByName(srcName);
+    let dNode: THREE.Object3D | undefined;
+    for (const cand of dstCandidates) {
+      dNode = dstModel.getObjectByName(cand);
+      if (dNode) break;
+    }
+    if (!sNode || !dNode) continue;
+
+    srcNodes.set(srcName, sNode);
+    const sw = sNode.getWorldQuaternion(new THREE.Quaternion());
+    srcRestW.set(srcName, sw);
+
+    const dw = dNode.getWorldQuaternion(new THREE.Quaternion());
+    dstBones.set(srcName, { bone: dNode, refW: dw });
+  }
+
+  if (dstBones.size < 8) return null;
+
+  // Compute T-pose -> A-pose shortest-arc alignment for arms so mocap arms don't flare or cross
+  const alignArm = (upperSrc: string, lowerSrc: string, handSrc: string) => {
+    const sU = srcNodes.get(upperSrc);
+    const sL = srcNodes.get(lowerSrc);
+    const dU = dstBones.get(upperSrc);
+    const dL = dstBones.get(lowerSrc);
+    if (!sU || !sL || !dU || !dL) return;
+
+    sU.getWorldPosition(_zVecA);
+    sL.getWorldPosition(_zVecB);
+    const sDir = _zVecB.sub(_zVecA).normalize();
+
+    dU.bone.getWorldPosition(_zVecA);
+    dL.bone.getWorldPosition(_zVecC);
+    const dDir = _zVecC.sub(_zVecA).normalize();
+
+    const qAlign = new THREE.Quaternion().setFromUnitVectors(dDir, sDir);
+    dU.refW.premultiply(qAlign);
+    dL.refW.premultiply(qAlign);
+    const dH = dstBones.get(handSrc);
+    if (dH) dH.refW.premultiply(qAlign);
+  };
+  alignArm('upperarm_l', 'lowerarm_l', 'hand_l');
+  alignArm('upperarm_r', 'lowerarm_r', 'hand_r');
+
+  // Sample source clip at 30 FPS (capped to clean duration)
+  const duration = Math.max(0.05, clip.duration);
+  const fps = 30;
+  const numFrames = Math.max(2, Math.min(90, Math.round(duration * fps) + 1));
+  const times: number[] = [];
+  for (let f = 0; f < numFrames; f++) {
+    times.push((f / (numFrames - 1)) * duration);
+  }
+
+  const mixer = new THREE.AnimationMixer(srcClone);
+  const action = mixer.clipAction(clip);
+  action.play();
+
+  const boneOrder = ZOMBIE_BONE_MAP.map(([s]) => s).filter((s) => dstBones.has(s));
+  const valuesByBone = new Map<string, number[]>();
+  for (const sName of boneOrder) {
+    valuesByBone.set(sName, []);
+  }
+
+  // Save dstModel original local quats so we can compute exact parent world rotations per frame
+  const savedDstQuats = new Map<string, THREE.Quaternion>();
+  for (const sName of boneOrder) {
+    savedDstQuats.set(sName, dstBones.get(sName)!.bone.quaternion.clone());
+  }
+
+  for (let f = 0; f < numFrames; f++) {
+    mixer.setTime(times[f]);
+    srcClone.updateMatrixWorld(true);
+
+    // Apply in topological parent-to-child order onto dstModel temporarily
+    for (const sName of boneOrder) {
+      const sNode = srcNodes.get(sName)!;
+      const sW0 = srcRestW.get(sName)!;
+      const sWt = sNode.getWorldQuaternion(_zCurrW);
+
+      // World-space delta from source rest pose: deltaW = sWt * sW0^-1
+      const deltaW = _zQuatA.copy(sWt).multiply(_zQuatB.copy(sW0).invert());
+
+      const dEntry = dstBones.get(sName)!;
+      const targetW = _zQuatC.copy(deltaW).multiply(dEntry.refW);
+
+      // Convert target world quaternion into dst bone local quaternion
+      const parent = dEntry.bone.parent;
+      if (parent) {
+        parent.updateMatrixWorld(true);
+        parent.getWorldQuaternion(_zParentW);
+        _zParentWInv.copy(_zParentW).invert();
+        dEntry.bone.quaternion.copy(_zParentWInv.multiply(targetW)).normalize();
+      } else {
+        dEntry.bone.quaternion.copy(targetW).normalize();
+      }
+      dEntry.bone.updateMatrixWorld(false);
+
+      const arr = valuesByBone.get(sName)!;
+      arr.push(
+        dEntry.bone.quaternion.x,
+        dEntry.bone.quaternion.y,
+        dEntry.bone.quaternion.z,
+        dEntry.bone.quaternion.w
+      );
+    }
+  }
+
+  // Restore dstModel bind pose
+  for (const sName of boneOrder) {
+    dstBones.get(sName)!.bone.quaternion.copy(savedDstQuats.get(sName)!);
+  }
+  dstModel.updateMatrixWorld(true);
+  mixer.stopAllAction();
+
+  const tracks: THREE.KeyframeTrack[] = [];
+  for (const sName of boneOrder) {
+    const dBone = dstBones.get(sName)!.bone;
+    tracks.push(
+      new THREE.QuaternionKeyframeTrack(`${dBone.name}.quaternion`, times, valuesByBone.get(sName)!)
+    );
+  }
+
+  return new THREE.AnimationClip(`retargeted_${clip.name}`, duration, tracks);
+}
+
 /**
  * Rigged Quaternius Zombie Controller for Bariloche Outbreak:
  *  - 'staff': Alpine Hotel Bellhop / Concierge (Business_Man.glb with bind-pose UVs, rich
@@ -791,7 +979,9 @@ function getSharedZombieTextures(variant: 'staff' | 'guest'): SharedZombieTextur
  *  - 'guest': Bariloche Winter Ski Tourist (Adventurer.glb with bind-pose UVs, quilted teal &
  *    orange bloody/frosted ski parka PBR, weathered daypack, chunky knit pom-pom beanie, cracked
  *    reflective ski goggles, and frayed alpine wool scarf with swaying tail)
- *  - Terrifying Resident Evil shambling/lurching/twitching/claw-reaching/head-recoil/death motion
+ *  - Uses real retargeted Quaternius UAL2/UAL1 zombie mocap clips (Zombie_Idle_Loop,
+ *    Zombie_Walk_Fwd_Loop, Zombie_Scratch, Hit_Knockback, Death01) when provided, with
+ *    exact character-space quaternion overrides for the reworked two-handed grab clinch & bite lunge.
  */
 export class ZombieSkeletalRig {
   readonly root: THREE.Group;
@@ -818,18 +1008,22 @@ export class ZombieSkeletalRig {
   private readonly lowerArmR: THREE.Object3D | null = null;
   private readonly wristL: THREE.Object3D | null = null;
   private readonly wristR: THREE.Object3D | null = null;
+  private readonly boneRests = new Map<string, ZombieBoneRest>();
   private scarfTail: THREE.Object3D | null = null;
 
+  private grabBlend = 0;
   private reachBlend = 0;
   private hitRecoil = 0;
   private prevHitFlash = 0;
   private deathTimer = 0;
+  private hasMocap = false;
 
   constructor(
     variant: 'staff' | 'guest',
     templateScene: THREE.Object3D,
     sourceClips: THREE.AnimationClip[],
-    contactShadowMat: THREE.ShaderMaterial
+    contactShadowMat: THREE.ShaderMaterial,
+    retargetSource?: { scene: THREE.Object3D; clips: THREE.AnimationClip[] }
   ) {
     this.variant = variant;
     this.root = new THREE.Group();
@@ -992,11 +1186,67 @@ export class ZombieSkeletalRig {
     this.wristL = findBone('WristL', 'Wrist.L', 'Wrist_L');
     this.wristR = findBone('WristR', 'Wrist.R', 'Wrist_R');
 
+    // Capture exact bind-pose world orientations relative to model root (facing +Z, +Y up)
+    this.root.updateMatrixWorld(true);
+    const registerRest = (key: string, bone: THREE.Object3D | null) => {
+      if (!bone) return;
+      const rw = bone.getWorldQuaternion(new THREE.Quaternion());
+      this.boneRests.set(key, {
+        bone,
+        restQuat: bone.quaternion.clone(),
+        restWorldQuat: rw,
+        restWorldQuatInv: rw.clone().invert(),
+      });
+    };
+    registerRest('abdomen', this.abdomen);
+    registerRest('torso', this.torso);
+    registerRest('chest', this.chest);
+    registerRest('neck', this.neck);
+    registerRest('head', this.head);
+    registerRest('upperArmL', this.upperArmL);
+    registerRest('upperArmR', this.upperArmR);
+    registerRest('lowerArmL', this.lowerArmL);
+    registerRest('lowerArmR', this.lowerArmR);
+    registerRest('wristL', this.wristL);
+    registerRest('wristR', this.wristR);
+
     // Attach rich variant-specific 3D headgear, badges, brass buttons & frayed scarf
     this.attachSignatureProps(variant, scale);
 
-    // Bind built-in Quaternius skeletal animations (including alternate hit/attack clips!)
+    // Bind real retargeted Quaternius UAL2/UAL1 zombie mocap clips when available
     this.mixer = new THREE.AnimationMixer(model);
+
+    if (retargetSource && retargetSource.clips.length > 0) {
+      const mocapDefs: Array<[string, string, boolean]> = [
+        ['idle', 'Zombie_Idle_Loop', true],
+        ['walk', 'Zombie_Walk_Fwd_Loop', true],
+        ['attack', 'Zombie_Scratch', true],
+        ['knockback', 'Hit_Knockback', false],
+        ['hit', 'Hit_Chest', false],
+        ['hit2', 'Hit_Head', false],
+        ['death', 'Death01', false],
+      ];
+
+      let retargetedCount = 0;
+      for (const [key, clipName, loop] of mocapDefs) {
+        const srcClip = retargetSource.clips.find((c) => c.name === clipName);
+        if (!srcClip) continue;
+        const retargeted = retargetUalClipToZombie(srcClip, retargetSource.scene, model);
+        if (!retargeted) continue;
+        const action = this.mixer.clipAction(retargeted);
+        if (loop) {
+          action.setLoop(THREE.LoopRepeat, Infinity);
+        } else {
+          action.setLoop(THREE.LoopOnce, 1);
+          action.clampWhenFinished = key === 'death' || key === 'knockback';
+        }
+        this.actions.set(key, action);
+        retargetedCount++;
+      }
+      this.hasMocap = retargetedCount >= 3;
+    }
+
+    // Fallback to native clips for any missing action slot
     const findClip = (suffix: string) =>
       sourceClips.find((c) => c.name === suffix || c.name.endsWith(`|${suffix}`));
 
@@ -1007,10 +1257,12 @@ export class ZombieSkeletalRig {
       ['attack2', 'Punch_Left', true],
       ['hit', 'HitRecieve', false],
       ['hit2', 'HitRecieve_2', false],
+      ['knockback', 'HitRecieve_2', false],
       ['death', 'Death', false],
     ];
 
     for (const [key, suffix, loop] of clipDefs) {
+      if (this.actions.has(key)) continue;
       const clip = findClip(suffix);
       if (!clip) continue;
       const action = this.mixer.clipAction(clip);
@@ -1024,7 +1276,7 @@ export class ZombieSkeletalRig {
     }
 
     this.playClip('idle', 0.01);
-    this.mixer.update(Math.random() * 1.5);
+    this.mixer.update(Math.random() * 1.3);
   }
 
   /**
@@ -1279,9 +1531,65 @@ export class ZombieSkeletalRig {
     this.activeClip = key;
   }
 
+  /**
+   * Adds a character-root-space Euler rotation delta (rx=pitch forward/back around +X,
+   * ry=yaw around +Y, rz=roll around +Z) on top of the bone's CURRENT animated pose.
+   * Works accurately regardless of the bone's bind-pose local axis orientation.
+   */
+  private addCharDelta(key: string, rx: number, ry: number, rz: number, weight = 1.0): void {
+    if (weight <= 0.001) return;
+    const info = this.boneRests.get(key);
+    if (!info || !info.bone.parent) return;
+
+    _zEuler.set(rx * weight, ry * weight, rz * weight, 'YXZ');
+    _zQuatA.setFromEuler(_zEuler); // delta in character root space
+
+    info.bone.getWorldQuaternion(_zCurrW);
+    info.bone.parent.getWorldQuaternion(_zParentW);
+    _zParentWInv.copy(_zParentW).invert();
+
+    // Rotate current world orientation by root-space delta (pre-multiply in character frame)
+    // Wait: remove root's own world yaw first so delta is always in the zombie's local facing frame!
+    this.root.getWorldQuaternion(_zQuatB);
+    _zQuatC.copy(_zQuatB).multiply(_zQuatA).multiply(_zQuatB.clone().invert());
+    _zCurrW.premultiply(_zQuatC);
+
+    info.bone.quaternion.copy(_zParentWInv.multiply(_zCurrW)).normalize();
+  }
+
+  /**
+   * Blends a bone's current animated orientation toward a character-space Euler pose
+   * relative to the zombie's bind pose (ideal for clean two-handed grab clinches & arms).
+   */
+  private blendCharPose(key: string, rx: number, ry: number, rz: number, weight: number): void {
+    if (weight <= 0.001) return;
+    const info = this.boneRests.get(key);
+    if (!info || !info.bone.parent) return;
+
+    _zEuler.set(rx, ry, rz, 'YXZ');
+    _zQuatA.setFromEuler(_zEuler);
+
+    // Target world quaternion relative to zombie root facing
+    this.root.getWorldQuaternion(_zQuatB);
+    // restWorldQuat at bind pose already includes root identity; compute bone's rest offset in root space
+    const targetCharW = _zQuatC.copy(_zQuatA).multiply(info.restWorldQuat);
+    const targetWorldW = targetCharW.premultiply(_zQuatB);
+
+    info.bone.parent.getWorldQuaternion(_zParentW);
+    _zParentWInv.copy(_zParentW).invert();
+    const targetLocal = _zParentWInv.multiply(targetWorldW).normalize();
+
+    if (weight >= 0.999) {
+      info.bone.quaternion.copy(targetLocal);
+    } else {
+      info.bone.quaternion.slerp(targetLocal, weight);
+    }
+  }
+
   reset(): void {
     this.deadPlayed = false;
     this.staggerPlayed = false;
+    this.grabBlend = 0;
     this.reachBlend = 0;
     this.hitRecoil = 0;
     this.prevHitFlash = 0;
@@ -1297,7 +1605,6 @@ export class ZombieSkeletalRig {
   }
 
   setHitFlash(intensity: number): void {
-    // Trigger immediate ballistic head & chest snap recoil on any bullet hit!
     if (intensity > 0.3 && this.prevHitFlash <= 0.1) {
       this.hitRecoil = 1.0;
     }
@@ -1307,7 +1614,7 @@ export class ZombieSkeletalRig {
       const mats = Array.isArray(m.material) ? m.material : [m.material];
       for (const mat of mats) {
         if (!(mat instanceof THREE.MeshStandardMaterial)) continue;
-        if (this.eyeMaterials.includes(mat)) continue; // keep eerie glowing eyes intact!
+        if (this.eyeMaterials.includes(mat)) continue;
         if (intensity > 0.01) {
           mat.emissive.setHex(0x991b1b);
           mat.emissiveIntensity = intensity;
@@ -1322,9 +1629,8 @@ export class ZombieSkeletalRig {
   update(input: ZombieAnimInput): void {
     const dt = Math.max(0, input.dt);
 
-    // Decay ballistic head-snap recoil
     if (this.hitRecoil > 0) {
-      this.hitRecoil = Math.max(0, this.hitRecoil - dt * 3.8);
+      this.hitRecoil = Math.max(0, this.hitRecoil - dt * 3.6);
     }
 
     if (!input.alive) {
@@ -1334,16 +1640,15 @@ export class ZombieSkeletalRig {
         this.playClip('death', 0.12);
       }
       this.deathTimer += dt;
-      // Smoothly drain eerie undead eye glow to lifeless dark as corpse collapses
       const eyeFade = Math.max(0.04, 1.4 * Math.exp(-this.deathTimer * 2.8));
       for (const mat of this.eyeMaterials) {
         mat.emissiveIntensity = eyeFade;
       }
       this.mixer.update(dt);
-      // Slight natural head slump as body settles
+      this.root.updateMatrixWorld(true);
       if (this.head) {
         const settle = Math.min(1, this.deathTimer * 1.6);
-        this.head.rotation.z += Math.sin(input.seed * 3.1) * 0.28 * settle;
+        this.addCharDelta('head', 0, 0, Math.sin(input.seed * 3.1) * 0.24 * settle);
       }
       return;
     }
@@ -1353,114 +1658,163 @@ export class ZombieSkeletalRig {
     }
 
     const isStaff = this.variant === 'staff';
+    const kbAmt = THREE.MathUtils.clamp(input.knockbackAmt ?? 0, 0, 1);
 
-    if (input.staggering) {
+    if (input.staggering || kbAmt > 0.18) {
       if (!this.staggerPlayed) {
         this.staggerPlayed = true;
         this.hitRecoil = 1.0;
         this.hitToggle = !this.hitToggle;
-        const hitKey = this.hitToggle && this.actions.has('hit2') ? 'hit2' : 'hit';
+        const useKnockback = kbAmt > 0.22 && this.actions.has('knockback');
+        const hitKey = useKnockback
+          ? 'knockback'
+          : this.hitToggle && this.actions.has('hit2')
+            ? 'hit2'
+            : 'hit';
         this.playClip(hitKey, 0.06);
         const hAct = this.actions.get(hitKey);
-        if (hAct) hAct.timeScale = isStaff ? 1.1 : 0.92;
+        if (hAct) hAct.timeScale = useKnockback ? 1.15 : isStaff ? 1.12 : 0.94;
       }
     } else {
       this.staggerPlayed = false;
       if (input.grabbing) {
-        const atkKey = this.attackToggle && this.actions.has('attack2') ? 'attack2' : 'attack';
-        if (this.activeClip !== 'attack' && this.activeClip !== 'attack2') {
-          this.attackToggle = !this.attackToggle;
-        }
-        this.playClip(atkKey, 0.10);
-        const atk = this.actions.get(atkKey);
-        if (atk) atk.timeScale = isStaff ? 1.24 : 1.08;
+        // Keep legs planted via idle clip while exact character-space clinch override drives upper body
+        this.playClip('idle', 0.10);
+        const idl = this.actions.get('idle');
+        if (idl) idl.timeScale = 0.55;
       } else if (input.moving) {
-        this.playClip('walk', 0.20);
+        this.playClip('walk', 0.22);
         const wk = this.actions.get('walk');
-        // Hotel Staff stalks slightly faster & jerkier; Ski Tourist drags heavily
-        if (wk) wk.timeScale = isStaff ? 0.86 : 0.68;
+        if (wk) wk.timeScale = isStaff ? 1.02 : 0.78;
       } else {
         this.playClip('idle', 0.25);
         const idl = this.actions.get('idle');
-        if (idl) idl.timeScale = isStaff ? 0.78 : 0.64;
+        if (idl) idl.timeScale = isStaff ? 0.85 : 0.72;
       }
     }
 
     this.mixer.update(dt);
+    this.root.updateMatrixWorld(true);
 
-    // Eerie pulsing jaundiced undead eyes (flares bright when lunging/grabbing!)
-    const eyePulse = 1.48 + Math.sin(input.elapsedSec * 3.4 + input.seed * 2.3) * 0.22 + (input.grabbing ? 0.65 : 0);
+    // Eerie pulsing undead eyes (flare bright yellow during bite wind-up!)
+    const bitePhase = THREE.MathUtils.clamp(input.grabBitePhase ?? 0, 0, 1);
+    const eyePulse =
+      1.48 +
+      Math.sin(input.elapsedSec * 3.4 + input.seed * 2.3) * 0.22 +
+      (input.grabbing ? 0.55 + bitePhase * 0.45 : 0);
     for (const mat of this.eyeMaterials) {
       mat.emissiveIntensity = eyePulse;
     }
 
-    // Resident Evil hunched shambling / dragging limp / twitch / clawing arms / ballistic head-recoil
-    const targetReach = input.grabbing ? 1.0 : input.moving ? 0.92 : 0.38;
-    this.reachBlend += (targetReach - this.reachBlend) * Math.min(1, dt * 6.5);
-
     const t = input.elapsedSec;
-    const strideFreq = isStaff ? 3.8 : 2.9;
+    const strideFreq = isStaff ? 3.8 : 2.8;
     const sway = Math.sin(t * 2.1 + input.seed);
     const limpWave = input.moving ? Math.sin(t * strideFreq + input.seed) : sway * 0.35;
-    // Occasional eerie unhinged head micro-twitch
-    const twitchPulse = Math.pow(Math.max(0, Math.sin(t * 1.35 + input.seed * 4.7)), 14);
-    const headTwitch = twitchPulse * Math.sin(t * 28.0) * (isStaff ? 0.22 : 0.14);
-
+    const twitchPulse = Math.pow(Math.max(0, Math.sin(t * 1.45 + input.seed * 4.7)), 14);
+    const headTwitch = twitchPulse * Math.sin(t * 26.0) * (isStaff ? 0.16 : 0.10);
     const recoilAmt = Math.sin(this.hitRecoil * Math.PI * 0.5);
-    const hunchScale = isStaff ? 1.0 : 1.18; // Tourist hunches heavier under winter backpack
 
-    if (this.abdomen) {
-      this.abdomen.rotation.x += (0.10 + this.reachBlend * 0.10) * hunchScale - recoilAmt * 0.18;
-      this.abdomen.rotation.z += limpWave * (isStaff ? 0.07 : 0.12);
-    }
-    if (this.torso) {
-      this.torso.rotation.x += (0.16 + this.reachBlend * 0.16) * hunchScale - recoilAmt * 0.28;
-      this.torso.rotation.z += sway * 0.06 + limpWave * (isStaff ? 0.05 : 0.09);
-      this.torso.rotation.y += limpWave * 0.07;
-    }
-    if (this.chest) {
-      this.chest.rotation.x += (0.12 + this.reachBlend * 0.10) * hunchScale - recoilAmt * 0.24;
-      this.chest.rotation.z += (isStaff ? -0.08 : 0.10) + sway * 0.04;
-    }
-    if (this.neck) {
-      this.neck.rotation.x += 0.12 - recoilAmt * 0.34;
-      this.neck.rotation.z += (isStaff ? 0.14 : -0.16) + headTwitch * 0.5;
-    }
-    if (this.head) {
-      // Unnatural tilted gaze + sudden twitch + violent ballistic snap-back on headshot/stagger!
-      this.head.rotation.z += (isStaff ? 0.22 : -0.20) + sway * 0.11 + headTwitch;
-      this.head.rotation.x += -0.14 - recoilAmt * 0.52;
-      this.head.rotation.y += sway * 0.08 + headTwitch * 0.6;
+    this.grabBlend += ((input.grabbing ? 1 : 0) - this.grabBlend) * Math.min(1, dt * 11);
+    const targetReach = input.grabbing ? 1.0 : input.moving ? 0.88 : 0.32;
+    this.reachBlend += (targetReach - this.reachBlend) * Math.min(1, dt * 6.5);
+
+    // ------------------------------------------------------------------
+    // 1. REWORKED TWO-HANDED GRAB CLINCH & BITE-LUNGE (exact char-space!)
+    // ------------------------------------------------------------------
+    if (this.grabBlend > 0.02) {
+      // Bite rhythm: 0..0.52 tense shaking hold -> 0.52..0.78 rear head back -> 0.78..0.95 snap forward bite! -> 0.95..1 recoil
+      let bitePitch = 0;
+      let torsoLunge = 0.24;
+      if (bitePhase > 0.52 && bitePhase <= 0.78) {
+        const w = (bitePhase - 0.52) / 0.26;
+        bitePitch = -0.34 * Math.sin(w * Math.PI * 0.5); // rear head back
+        torsoLunge = 0.14;
+      } else if (bitePhase > 0.78 && bitePhase <= 0.95) {
+        const l = (bitePhase - 0.78) / 0.17;
+        bitePitch = 0.52 * Math.sin(l * Math.PI * 0.5); // violent snap forward bite!
+        torsoLunge = 0.40;
+      } else if (bitePhase > 0.95) {
+        const r = (bitePhase - 0.95) / 0.05;
+        bitePitch = 0.52 * (1 - r);
+        torsoLunge = 0.40 - 0.16 * r;
+      }
+
+      const tremble = Math.sin(t * 24.0 + input.seed) * 0.045;
+      const g = this.grabBlend;
+
+      // Lean forward & shake shoulders holding player tight
+      this.blendCharPose('abdomen', torsoLunge * 0.45, tremble, tremble * 0.5, g);
+      this.blendCharPose('torso', torsoLunge * 0.55, -tremble * 1.1, 0, g);
+      this.blendCharPose('chest', torsoLunge * 0.45, tremble * 0.8, 0, g);
+      this.blendCharPose('neck', bitePitch * 0.45 + 0.12, 0, (isStaff ? 0.10 : -0.10), g);
+      this.blendCharPose('head', bitePitch * 0.85, Math.sin(t * 14) * 0.06, (isStaff ? 0.14 : -0.14), g);
+
+      // Both arms reach dead-straight forward & wrap inward onto the player's shoulders!
+      // (-X = pitch arm UP/FORWARD toward +Z; +Y / -Y = angle inward slightly)
+      const armShake = Math.sin(t * 20.0) * 0.04;
+      this.blendCharPose('upperArmL', -1.28 + armShake, -0.22, -0.12, g);
+      this.blendCharPose('lowerArmL', -0.48 - armShake, -0.28, 0, g);
+      this.blendCharPose('wristL', 0.36, 0, -0.15, g);
+
+      this.blendCharPose('upperArmR', -1.32 - armShake, 0.22, 0.12, g);
+      this.blendCharPose('lowerArmR', -0.48 + armShake, 0.28, 0, g);
+      this.blendCharPose('wristR', 0.36, 0, 0.15, g);
+    } else if (kbAmt > 0.15) {
+      // ------------------------------------------------------------------
+      // 2. REWORKED PUSHBACK / SHOVE STUMBLE (arms thrown wide, chest & head back!)
+      // ------------------------------------------------------------------
+      const w = Math.min(1, kbAmt * 1.35);
+      this.addCharDelta('torso', -0.34, 0, limpWave * 0.12, w);
+      this.addCharDelta('chest', -0.28, 0, 0, w);
+      this.addCharDelta('head', -0.46, 0, (isStaff ? 0.18 : -0.18), w);
+      this.addCharDelta('upperArmL', -0.95, 0.32, 0.42, w);
+      this.addCharDelta('upperArmR', -0.90, -0.32, -0.42, w);
+    } else {
+      // ------------------------------------------------------------------
+      // 3. LOCOMOTION / IDLE (real mocap + subtle exact char-space zombie flavor!)
+      // ------------------------------------------------------------------
+      if (!this.hasMocap) {
+        // Only apply full procedural hunch & forward reach if fallback upright clip is playing
+        const hunchScale = isStaff ? 1.0 : 1.15;
+        this.blendCharPose('abdomen', 0.12 * hunchScale - recoilAmt * 0.18, 0, limpWave * 0.06, 0.72);
+        this.blendCharPose('torso', 0.16 * hunchScale - recoilAmt * 0.28, limpWave * 0.06, sway * 0.05, 0.78);
+        this.blendCharPose('chest', 0.10 * hunchScale - recoilAmt * 0.22, 0, (isStaff ? -0.06 : 0.06), 0.78);
+        this.blendCharPose(
+          'upperArmL',
+          -1.08 * this.reachBlend + Math.sin(t * strideFreq + input.seed) * 0.12 + recoilAmt * 0.35,
+          -0.08,
+          0.08,
+          0.88 * this.reachBlend
+        );
+        this.blendCharPose(
+          'upperArmR',
+          -1.16 * this.reachBlend + Math.cos(t * strideFreq + input.seed) * 0.12 + recoilAmt * 0.35,
+          0.08,
+          -0.08,
+          0.88 * this.reachBlend
+        );
+        this.blendCharPose('lowerArmL', -0.28, 0, 0, 0.75 * this.reachBlend);
+        this.blendCharPose('lowerArmR', -0.34, 0, 0, 0.75 * this.reachBlend);
+      } else {
+        // With real UAL2 Zombie_Idle_Loop / Zombie_Walk_Fwd_Loop mocap, ONLY layer subtle head-tilt, twitch & hit recoil!
+        if (recoilAmt > 0.01) {
+          this.addCharDelta('torso', -0.22, 0, 0, recoilAmt);
+          this.addCharDelta('chest', -0.24, 0, 0, recoilAmt);
+        }
+      }
+
+      // Eerie crooked head-tilt, twitch & headshot snap recoil (works cleanly on BOTH mocap & fallback!)
+      const headTilt = (isStaff ? 0.16 : -0.15) + sway * 0.07 + headTwitch;
+      this.addCharDelta('neck', 0.06 - recoilAmt * 0.25, 0, headTilt * 0.4);
+      this.addCharDelta('head', -0.08 - recoilAmt * 0.48, headTwitch * 0.4, headTilt * 0.7);
     }
 
-    // Outstretched menacing clawing arms (asymmetric reach + bent elbows + drooping wrists)
-    if (!input.grabbing && !input.staggering) {
-      const armOscL = Math.sin(t * strideFreq + input.seed + 0.4) * 0.12 * (input.moving ? 1 : 0.35);
-      const armOscR = Math.sin(t * strideFreq + input.seed + 3.2) * 0.12 * (input.moving ? 1 : 0.35);
-      if (this.upperArmL) {
-        this.upperArmL.rotation.x += (0.94 + armOscL) * this.reachBlend - recoilAmt * 0.35;
-      }
-      if (this.upperArmR) {
-        this.upperArmR.rotation.x += (1.06 + armOscR) * this.reachBlend - recoilAmt * 0.35;
-      }
-      if (this.lowerArmL) {
-        this.lowerArmL.rotation.x += 0.26 * this.reachBlend;
-      }
-      if (this.lowerArmR) {
-        this.lowerArmR.rotation.x += 0.32 * this.reachBlend;
-      }
-      if (this.wristL) {
-        this.wristL.rotation.x += (0.28 + Math.sin(t * 4.2 + input.seed) * 0.08) * this.reachBlend;
-      }
-      if (this.wristR) {
-        this.wristR.rotation.x += (0.34 + Math.cos(t * 4.5 + input.seed) * 0.08) * this.reachBlend;
-      }
-    }
-
-    // Subtle secondary cloth sway on the tourist's frayed alpine scarf tail
+    // Secondary cloth sway on the tourist's frayed alpine scarf tail
     if (this.scarfTail) {
-      this.scarfTail.rotation.x = -0.10 + Math.abs(limpWave) * 0.14 + recoilAmt * 0.28;
+      this.scarfTail.rotation.x = -0.10 + Math.abs(limpWave) * 0.14 + recoilAmt * 0.28 + kbAmt * 0.35;
       this.scarfTail.rotation.z = -0.06 + limpWave * 0.16;
     }
+
+    this.root.updateMatrixWorld(true);
   }
 }
