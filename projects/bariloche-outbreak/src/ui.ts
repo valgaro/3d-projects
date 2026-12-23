@@ -66,18 +66,22 @@ function getItemSvg(type: ItemType): string {
         <path d="M18 27V43M13 35H23" stroke="currentColor" stroke-width="2.6" stroke-linecap="square"/>
         <path d="M11 22H25M11 49H25" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.55"/>
       </svg>`;
-    case 'green_herb':
-      return `<svg viewBox="0 0 44 44" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <path d="M22 36C22 25 22 14 22 8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-        <path d="M22 29C14 28 9 22 9 14C15 14 20 18 22 25" fill="currentColor" fill-opacity="0.25" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
-        <path d="M22 29C30 28 35 22 35 14C29 14 24 18 22 25" fill="currentColor" fill-opacity="0.25" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
-        <path d="M22 20C18 15 18 9 22 6C26 9 26 15 22 20Z" fill="currentColor" fill-opacity="0.32" stroke="currentColor" stroke-width="1.8"/>
+    case 'yerba':
+      return `<img src="assets/art/yerba_mate_pack.jpg" alt="Yerba Mate" style="width:100%;height:100%;object-fit:contain;border-radius:3px;filter:drop-shadow(0 2px 4px rgba(0,0,0,0.65));"/>`;
+    case 'mate_kit':
+      return `<svg viewBox="0 0 36 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <rect x="8" y="8" width="12" height="44" rx="4" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.9"/>
+        <rect x="10" y="4" width="8" height="4" rx="1" fill="currentColor" fill-opacity="0.35" stroke="currentColor" stroke-width="1.4"/>
+        <path d="M20 18H23V34H20" stroke="currentColor" stroke-width="1.6"/>
+        <circle cx="26" cy="48" r="6.5" fill="currentColor" fill-opacity="0.28" stroke="currentColor" stroke-width="1.8"/>
+        <path d="M28 43L33 34" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
       </svg>`;
-    case 'mixed_herb':
+    case 'mate_ready':
       return `<svg viewBox="0 0 44 44" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <path d="M14 35C10 27 11 16 22 9C33 16 34 27 30 35H14Z" fill="currentColor" fill-opacity="0.24" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/>
-        <path d="M22 16V30M15 23H29" stroke="currentColor" stroke-width="2.4" stroke-linecap="square"/>
-        <circle cx="22" cy="9" r="2.2" fill="currentColor"/>
+        <path d="M16 12C15 9 17 7 16 5M22 11C21 8 23 6 22 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-opacity="0.8"/>
+        <circle cx="21" cy="27" r="10.5" fill="currentColor" fill-opacity="0.3" stroke="currentColor" stroke-width="2"/>
+        <ellipse cx="21" cy="18.5" rx="7.5" ry="2.2" fill="currentColor" fill-opacity="0.35" stroke="currentColor" stroke-width="1.5"/>
+        <path d="M24 19L33 7" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
       </svg>`;
     case 'study_key':
       return `<svg viewBox="0 0 44 44" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -104,8 +108,9 @@ function getItemCategory(type: ItemType, lang: Lang): { label: string; cls: stri
     case 'dagger':
       return { label: t.catDefense, cls: 'cat-defense' };
     case 'first_aid':
-    case 'green_herb':
-    case 'mixed_herb':
+    case 'yerba':
+    case 'mate_kit':
+    case 'mate_ready':
       return { label: t.catMedical, cls: 'cat-medical' };
     case 'study_key':
     case 'master_key':

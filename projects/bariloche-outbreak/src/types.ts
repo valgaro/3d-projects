@@ -7,8 +7,9 @@ export type ItemType =
   | 'ammo_9mm'
   | 'dagger'
   | 'first_aid'
-  | 'green_herb'
-  | 'mixed_herb'
+  | 'yerba'
+  | 'mate_kit'
+  | 'mate_ready'
   | 'study_key'
   | 'master_key';
 

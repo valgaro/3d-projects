@@ -58,30 +58,44 @@ export const ITEM_CATALOG: Record<ItemType, ItemDef> = {
     discardable: true,
     accentColor: '#34d399',
   },
-  green_herb: {
-    type: 'green_herb',
-    name: 'Andean Green Herb',
-    shortLabel: 'Green Herb',
-    code: 'HERB',
+  yerba: {
+    type: 'yerba',
+    name: 'Yerba Mate Package',
+    shortLabel: 'Yerba Mate',
+    code: 'YERBA',
     w: 1,
     h: 1,
-    maxStack: 1,
+    maxStack: 4,
     description:
-      'Aromatic Patagonian medicinal leaf. Restores moderate health, or combine with a second Green Herb for full recovery.',
+      'Classic Bariloche 500g yerba mate packet. Combine with your Mate & Thermos (with hot water) to brew a healing mate.',
     usable: true,
     discardable: true,
     accentColor: '#4ade80',
   },
-  mixed_herb: {
-    type: 'mixed_herb',
-    name: 'Mixed Andean Herbs',
-    shortLabel: 'Mixed Herb',
-    code: 'HERB+',
+  mate_kit: {
+    type: 'mate_kit',
+    name: 'Mate & Thermos',
+    shortLabel: 'Mate/Termo',
+    code: 'TERMO',
+    w: 1,
+    h: 2,
+    maxStack: 1,
+    description:
+      'Traditional gourd, bombilla, and steel thermos. Refill hot water at a fireplace kettle, then combine with Yerba Mate to prepare a hot mate.',
+    usable: true,
+    discardable: false,
+    accentColor: '#84cc16',
+  },
+  mate_ready: {
+    type: 'mate_ready',
+    name: 'Prepared Hot Mate',
+    shortLabel: 'Hot Mate',
+    code: 'MATE+',
     w: 1,
     h: 1,
     maxStack: 1,
     description:
-      'Potent double-strength herbal poultice. Restores health completely to FINE and steadies your aim & resilience briefly.',
+      'Steaming Bariloche mate ready to drink. Restores heavy health (+60 HP) and steadies your aim briefly against the cold.',
     usable: true,
     discardable: true,
     accentColor: '#22c55e',
@@ -114,8 +128,11 @@ export const ITEM_CATALOG: Record<ItemType, ItemDef> = {
   },
 };
 
+export const MAX_THERMOS_WATER = 2;
+
 export class GridInventory {
   items: InventoryItem[] = [];
+  thermosWater = 1;
   private nextId = 1;
 
   constructor() {
@@ -125,11 +142,13 @@ export class GridInventory {
   resetDefault(): void {
     this.items = [];
     this.nextId = 1;
-    // Survival horror Gendarme loadout: Pistol (2x2), 12 reserve 9mm rounds (2x1), 1 Defensive Dagger (1x2), 1 Green Herb (1x1)
+    this.thermosWater = 1;
+    // Survival horror Gendarme loadout: Pistol (2x2), 12 reserve 9mm rounds (2x1), 1 Defensive Dagger (1x2), Mate & Thermos (1x2), 1 Yerba packet (1x1)
     this.addItem('pistol', 1);
     this.addItem('ammo_9mm', 12);
     this.addItem('dagger', 1);
-    this.addItem('green_herb', 1);
+    this.addItem('mate_kit', 1);
+    this.addItem('yerba', 1);
   }
 
   loadFromSnapshot(saved: InventoryItem[]): void {
@@ -273,7 +292,25 @@ export class GridInventory {
   }
 
   hasCombinableHerbs(): boolean {
-    return this.items.filter((i) => i.type === 'green_herb').length >= 2;
+    return this.hasItemType('yerba') && this.hasItemType('mate_kit') && this.thermosWater > 0;
+  }
+
+  refillThermos(): boolean {
+    if (this.thermosWater >= MAX_THERMOS_WATER) return false;
+    this.thermosWater = MAX_THERMOS_WATER;
+    return true;
+  }
+
+  prepareMate(): { ok: boolean; reason: 'ok' | 'no_yerba' | 'no_kit' | 'no_water' | 'no_space' } {
+    if (!this.hasItemType('mate_kit')) return { ok: false, reason: 'no_kit' };
+    if (!this.hasItemType('yerba')) return { ok: false, reason: 'no_yerba' };
+    if (this.thermosWater <= 0) return { ok: false, reason: 'no_water' };
+    const slot = this.findFreeSlot(ITEM_CATALOG.mate_ready.w, ITEM_CATALOG.mate_ready.h);
+    if (!slot) return { ok: false, reason: 'no_space' };
+    this.consumeOne('yerba');
+    this.thermosWater = Math.max(0, this.thermosWater - 1);
+    this.addItem('mate_ready', 1);
+    return { ok: true, reason: 'ok' };
   }
 
   consumeOne(type: ItemType): boolean {
@@ -305,7 +342,12 @@ export class GridInventory {
 
   canCombine(a: InventoryItem, b: InventoryItem): boolean {
     if (a.id === b.id) return false;
-    if (a.type === 'green_herb' && b.type === 'green_herb') return true;
+    if (
+      (a.type === 'yerba' && b.type === 'mate_kit') ||
+      (a.type === 'mate_kit' && b.type === 'yerba')
+    ) {
+      return true;
+    }
     if (
       (a.type === 'ammo_9mm' && b.type === 'pistol') ||
       (a.type === 'pistol' && b.type === 'ammo_9mm')
@@ -329,10 +371,24 @@ export class GridInventory {
     if (!a || !b || !this.canCombine(a, b)) {
       return { ok: false, message: 'These items cannot be combined.' };
     }
-    if (a.type === 'green_herb' && b.type === 'green_herb') {
-      a.type = 'mixed_herb';
-      this.removeItem(b.id);
-      return { ok: true, message: 'Combined into Mixed Andean Herbs (full recovery).' };
+    if (
+      (a.type === 'yerba' && b.type === 'mate_kit') ||
+      (a.type === 'mate_kit' && b.type === 'yerba')
+    ) {
+      const res = this.prepareMate();
+      if (res.ok) {
+        return {
+          ok: true,
+          message: `Prepared a hot mate! (${this.thermosWater}/${MAX_THERMOS_WATER} water left in thermos)`,
+        };
+      }
+      if (res.reason === 'no_water') {
+        return { ok: false, message: 'Thermos is empty! Refill hot water at a fireplace kettle.' };
+      }
+      if (res.reason === 'no_space') {
+        return { ok: false, message: 'Attaché Case is full — free 1 slot first.' };
+      }
+      return { ok: false, message: 'Need both Yerba Mate and Mate & Thermos.' };
     }
     if (a.type === 'ammo_9mm' && b.type === 'ammo_9mm') {
       const maxStack = ITEM_CATALOG.ammo_9mm.maxStack;

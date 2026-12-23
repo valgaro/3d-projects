@@ -430,8 +430,9 @@ export const ITEM_CODE: Record<Lang, Record<ItemType, string>> = {
     ammo_9mm: 'AMMO',
     dagger: 'DEF',
     first_aid: 'MED+',
-    green_herb: 'HERB',
-    mixed_herb: 'HERB+',
+    yerba: 'YERBA',
+    mate_kit: 'TERMO',
+    mate_ready: 'MATE+',
     study_key: 'KEY-S',
     master_key: 'KEY-M',
   },
@@ -440,8 +441,9 @@ export const ITEM_CODE: Record<Lang, Record<ItemType, string>> = {
     ammo_9mm: 'MUN.',
     dagger: 'DEF.',
     first_aid: 'MED+',
-    green_herb: 'HIERBA',
-    mixed_herb: 'HIERB+',
+    yerba: 'YERBA',
+    mate_kit: 'TERMO',
+    mate_ready: 'MATE+',
     study_key: 'LLAVE',
     master_key: 'MAEST.',
   },
@@ -475,16 +477,23 @@ export const ITEM_TEXT: Record<
       shortLabel: 'First-Aid',
       description: 'Pressurized medical aerosol. Completely restores health to FINE condition.',
     },
-    green_herb: {
-      name: 'Andean Green Herb',
-      shortLabel: 'Green Herb',
+    yerba: {
+      name: 'Yerba Mate Package',
+      shortLabel: 'Yerba Mate',
       description:
-        'Aromatic Patagonian medicinal leaf. Restores moderate health, or combine with a second Green Herb for full recovery.',
+        'Classic Bariloche 500g yerba mate packet. Combine with your Mate & Thermos (with hot water) to prepare a healing mate.',
     },
-    mixed_herb: {
-      name: 'Mixed Andean Herbs',
-      shortLabel: 'Mixed Herb',
-      description: 'Potent double-strength herbal poultice. Restores health completely to FINE.',
+    mate_kit: {
+      name: 'Mate & Thermos',
+      shortLabel: 'Mate/Termo',
+      description:
+        'Gourd, bombilla, and steel thermos. Refill hot water at a fireplace kettle, then combine with Yerba Mate to brew a mate.',
+    },
+    mate_ready: {
+      name: 'Prepared Hot Mate',
+      shortLabel: 'Hot Mate',
+      description:
+        'Steaming Bariloche mate ready to drink. Restores heavy health (+60 HP) and steadies your aim briefly against the cold.',
     },
     study_key: {
       name: 'Manager’s Study Key',
@@ -523,16 +532,23 @@ export const ITEM_TEXT: Record<
       shortLabel: 'Botiquín',
       description: 'Aerosol médico presurizado. Restaura por completo tu salud al estado BIEN.',
     },
-    green_herb: {
-      name: 'Hierba Verde Andina',
-      shortLabel: 'Hierba Verde',
+    yerba: {
+      name: 'Paquete de Yerba Mate',
+      shortLabel: 'Yerba Mate',
       description:
-        'Hoja medicinal aromática de la Patagonia. Recupera salud moderada, o combinala con otra Hierba Verde para curación total.',
+        'Paquete clásico de 500g de Bariloche. Combinalo con el Mate y Termo (con agua caliente) para cebar un mate curativo.',
     },
-    mixed_herb: {
-      name: 'Hierbas Andinas Mezcladas',
-      shortLabel: 'Hierba+',
-      description: 'Preparado herbal concentrado de doble potencia. Restaura toda la salud al estado BIEN.',
+    mate_kit: {
+      name: 'Mate y Termo',
+      shortLabel: 'Mate/Termo',
+      description:
+        'Porongo, bombilla y termo de acero. Recargá agua caliente en la pava del hogar y combinalo con Yerba Mate para prepararlo.',
+    },
+    mate_ready: {
+      name: 'Mate Cebado Caliente',
+      shortLabel: 'Mate Listo',
+      description:
+        'Mate bien caliente listo para tomar. Recupera bastante salud (+60 HP) y te afirma la puntería un rato contra el frío.',
     },
     study_key: {
       name: 'Llave del Estudio',

@@ -1501,25 +1501,56 @@ export class BarilocheGame {
       return;
     }
 
-    if (item.type === 'green_herb') {
+    if (item.type === 'mate_ready') {
       if (this.hp >= 100) {
         this.ui.showBanner(t.bannerHealthFull, 1.8);
         return;
       }
-      this.hp = Math.min(100, this.hp + 45);
+      this.hp = Math.min(100, this.hp + 60);
+      this.herbFortitudeTimer = 12.0;
       this.inventory.removeItem(item.id);
       this.audio.playSfx('pickup');
-      this.ui.showBanner(t.bannerUsedHerb, 2.2);
-    } else if (item.type === 'mixed_herb' || item.type === 'first_aid') {
+      this.ui.showBanner(
+        this.lang === 'es'
+          ? 'Tomaste un mate caliente (+60 HP · pulso firme).'
+          : 'Drank a steaming hot mate (+60 HP · steady aim).',
+        2.6
+      );
+    } else if (item.type === 'yerba' || item.type === 'mate_kit') {
+      const prep = this.inventory.prepareMate();
+      if (prep.ok) {
+        this.audio.playSfx('pickup');
+        this.ui.showBanner(
+          this.lang === 'es'
+            ? `¡Mate cebado listo! (Termo: ${this.inventory.thermosWater}/2)`
+            : `Hot mate ready! (Thermos water: ${this.inventory.thermosWater}/2)`,
+          2.6
+        );
+      } else if (prep.reason === 'no_water') {
+        this.audio.playSfx('empty_click');
+        this.ui.showBanner(
+          this.lang === 'es'
+            ? 'Termo vacío — recargá agua caliente en la pava de un hogar encendido.'
+            : 'Thermos empty — refill hot water at a lit fireplace kettle.',
+          3.0
+        );
+      } else if (prep.reason === 'no_yerba') {
+        this.audio.playSfx('empty_click');
+        this.ui.showBanner(
+          this.lang === 'es'
+            ? 'Necesitás un paquete de Yerba Mate para cebar.'
+            : 'You need a Yerba Mate package to brew.',
+          2.6
+        );
+      } else if (prep.reason === 'no_space') {
+        this.ui.showBanner(t.bannerCaseFull, 2.4);
+      }
+    } else if (item.type === 'first_aid') {
       if (this.hp >= 100) {
         this.ui.showBanner(t.bannerHealthFull, 1.8);
         return;
       }
       this.hp = 100;
-      if (item.type === 'mixed_herb') {
-        // Double Andean herbal poultice grants brief aim-steadying & bite-resilience fortitude
-        this.herbFortitudeTimer = 12.0;
-      }
       this.inventory.removeItem(item.id);
       this.audio.playSfx('pickup');
       this.ui.showBanner(t.bannerUsedHealFull(ITEM_TEXT[this.lang][item.type].name), 2.4);
@@ -1535,16 +1566,24 @@ export class BarilocheGame {
     const res = this.inventory.combineItems(idA, idB, () => this.reloadInstant());
     let msg = res.message;
     if (a && b) {
-      if (!res.ok && res.message.includes('full')) msg = t.bannerMagAlreadyFull;
+      if (
+        (a.type === 'yerba' && b.type === 'mate_kit') ||
+        (a.type === 'mate_kit' && b.type === 'yerba')
+      ) {
+        msg = res.ok
+          ? this.lang === 'es'
+            ? `¡Mate cebado listo! (Termo: ${this.inventory.thermosWater}/2)`
+            : `Hot mate ready! (Thermos water: ${this.inventory.thermosWater}/2)`
+          : res.message;
+      } else if (!res.ok && res.message.includes('full')) msg = t.bannerMagAlreadyFull;
       else if (!res.ok) msg = t.combineFail;
-      else if (a.type === 'mixed_herb') msg = t.combineHerbs;
       else if (a.type === 'ammo_9mm' && b.type === 'ammo_9mm') msg = t.combineAmmo;
       else {
         const m = /(\d+)/.exec(res.message);
         msg = m ? t.combineReloaded(Number(m[1])) : t.combineNothing;
       }
     }
-    this.ui.showBanner(msg, 2.2);
+    this.ui.showBanner(msg, 2.4);
     if (res.ok) this.audio.playSfx('reload');
     this.syncHud();
     this.ui.renderInventory(this.inventory, this.magAmmo, this.collectedDiaries);
@@ -2104,16 +2143,15 @@ export class BarilocheGame {
             );
           }
         } else if (
-          pk.def.itemType === 'green_herb' &&
-          !this.showedHerbCombineHint &&
-          this.inventory.hasCombinableHerbs()
+          pk.def.itemType === 'yerba' &&
+          !this.showedHerbCombineHint
         ) {
           this.showedHerbCombineHint = true;
           this.ui.showSubtitle(
             this.lang === 'es'
-              ? 'Dos Hierbas Verdes Andinas... puedo combinarlas en el Maletín [Tab] para una cura total.'
-              : 'Two Andean Green Herbs... I can combine them in my Attaché Case [Tab] for a full-strength cure.',
-            4.6
+              ? 'Yerba Mate. Combinala con el Mate y Termo [Tab] (recargá agua en la pava de un hogar encendido).'
+              : 'Yerba Mate. Combine with your Mate & Thermos [Tab] (refill hot water at a lit fireplace kettle).',
+            4.8
           );
         }
 
@@ -2176,10 +2214,23 @@ export class BarilocheGame {
       return;
     }
 
-    // 4. Environmental Interactables (protagonist flavour comments)
+    // 4. Environmental Interactables (kettle water refill at lit fireplaces + flavour comments)
     const env = this.findNearbyEnvInteractable();
     if (env) {
       this.world.playerRig.triggerInteract();
+      if (env.id === 'env_lobby_fireplace' || env.id === 'env_study_fireplace') {
+        if (this.inventory.refillThermos()) {
+          this.audio.playSfx('pickup', { volume: 0.9, rate: 0.85 });
+          this.ui.showBanner(
+            this.lang === 'es'
+              ? 'Termo recargado con agua caliente de la pava (2/2).'
+              : 'Thermos refilled with boiling water from the kettle (2/2).',
+            2.8
+          );
+          this.syncHud();
+          return;
+        }
+      }
       const comments =
         this.lang === 'es' && ENV_TEXT_ES[env.id] ? ENV_TEXT_ES[env.id].comments : env.comments;
       const idx = this.envCommentIndex.get(env.id) ?? 0;

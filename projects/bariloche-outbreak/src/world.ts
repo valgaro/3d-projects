@@ -924,34 +924,57 @@ function buildPickupMesh(itemType: ItemType, accentHex: string): THREE.Group {
     grip.position.z = -0.095;
     daggerPivot.add(grip);
     g.add(daggerPivot);
-  } else if (itemType === 'green_herb' || itemType === 'mixed_herb') {
-    // Iconic Resident Evil potted Andean medicinal herb
-    const potMat = new THREE.MeshStandardMaterial({ color: 0x7c3e26, roughness: 0.82, metalness: 0.04 });
-    const leafMat = new THREE.MeshStandardMaterial({
-      color: 0x228b3b,
-      emissive: 0x15803d,
-      emissiveIntensity: 0.28,
-      roughness: 0.62,
-      metalness: 0.04,
-      side: THREE.DoubleSide,
+  } else if (itemType === 'yerba') {
+    // Authentic Argentine 500g yerba mate paper packet textured with Nano Banana art
+    const sideMat = new THREE.MeshStandardMaterial({
+      color: 0xd9cdb2,
+      emissive: 0x2e5b30,
+      emissiveIntensity: 0.12,
+      roughness: 0.85,
+      metalness: 0.02,
     });
-    const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.068, 0.11, 10), potMat);
-    pot.position.y = -0.02;
-    pot.castShadow = true;
-    g.add(pot);
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.095, 0.012, 6, 12), potMat);
+    const labelTex = new THREE.TextureLoader().load('assets/art/yerba_mate_pack.jpg');
+    labelTex.colorSpace = THREE.SRGBColorSpace;
+    labelTex.wrapS = THREE.ClampToEdgeWrapping;
+    labelTex.wrapT = THREE.ClampToEdgeWrapping;
+    const labelMat = new THREE.MeshStandardMaterial({
+      map: labelTex,
+      emissive: 0x2d4a26,
+      emissiveIntensity: 0.16,
+      roughness: 0.72,
+      metalness: 0.04,
+    });
+    const pack = new THREE.Mesh(
+      new THREE.BoxGeometry(0.18, 0.24, 0.11),
+      [sideMat, sideMat, sideMat, sideMat, labelMat, labelMat]
+    );
+    pack.position.y = 0.07;
+    pack.castShadow = true;
+    g.add(pack);
+    const foldTop = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.035, 0.05), sideMat);
+    foldTop.position.set(0, 0.20, 0);
+    g.add(foldTop);
+  } else if (itemType === 'mate_kit' || itemType === 'mate_ready') {
+    // Argentine gourd mate + metal bombilla
+    const gourdMat = new THREE.MeshStandardMaterial({ color: 0x5c361e, roughness: 0.68, metalness: 0.08 });
+    const yerbaFillMat = new THREE.MeshStandardMaterial({ color: 0x4b6a2b, roughness: 0.92, metalness: 0.0 });
+    const metalMat = new THREE.MeshStandardMaterial({ color: 0xd4d9df, roughness: 0.22, metalness: 0.9 });
+    const gourd = new THREE.Mesh(new THREE.SphereGeometry(0.072, 12, 10), gourdMat);
+    gourd.scale.set(1, 0.92, 1);
+    gourd.position.y = 0.03;
+    gourd.castShadow = true;
+    g.add(gourd);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.052, 0.008, 6, 12), metalMat);
     rim.rotation.x = Math.PI / 2;
-    rim.position.y = 0.035;
+    rim.position.y = 0.085;
     g.add(rim);
-    for (let i = 0; i < 7; i++) {
-      const ang = (i / 7) * Math.PI * 2;
-      const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.18, 4), leafMat);
-      leaf.scale.set(1.0, 1.0, 0.35);
-      leaf.position.set(Math.cos(ang) * 0.05, 0.10 + (i % 2) * 0.03, Math.sin(ang) * 0.05);
-      leaf.rotation.z = -Math.cos(ang) * 0.55;
-      leaf.rotation.x = Math.sin(ang) * 0.55;
-      g.add(leaf);
-    }
+    const fill = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.046, 0.02, 10), yerbaFillMat);
+    fill.position.y = 0.082;
+    g.add(fill);
+    const bombilla = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.16, 6), metalMat);
+    bombilla.position.set(0.024, 0.135, 0);
+    bombilla.rotation.z = -0.35;
+    g.add(bombilla);
   } else if (itemType === 'first_aid') {
     // Classic RE cylindrical First-Aid Spray canister
     const canMat = new THREE.MeshStandardMaterial({
@@ -2482,6 +2505,42 @@ export class HotelWorld {
 
     // Manager's Study: Tall frosted north window looking at jagged granite Andean spires
     this.addAlpineWindow(story, 19.6, 2.32, -24.86, 0, 2.05, 1.78, true, 'ridge');
+
+    // Cast-iron Argentine kettles ("pavas") perched at the lit Lobby & Study fireplaces to refill thermos water
+    const addFireplaceKettle = (x: number, y: number, z: number, rotY: number) => {
+      const k = new THREE.Group();
+      const ironMat = new THREE.MeshStandardMaterial({
+        color: 0x26292e,
+        roughness: 0.42,
+        metalness: 0.78,
+        emissive: 0x3b1708,
+        emissiveIntensity: 0.25,
+      });
+      const brassKnobMat = new THREE.MeshStandardMaterial({ color: 0xc49b56, roughness: 0.28, metalness: 0.85 });
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.145, 0.20, 14), ironMat);
+      body.position.y = 0.10;
+      body.castShadow = true;
+      body.receiveShadow = true;
+      k.add(body);
+      const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.10, 0.04, 14), ironMat);
+      lid.position.y = 0.21;
+      k.add(lid);
+      const knob = new THREE.Mesh(new THREE.SphereGeometry(0.02, 8, 8), brassKnobMat);
+      knob.position.y = 0.245;
+      k.add(knob);
+      const spout = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.028, 0.17, 8), ironMat);
+      spout.position.set(0.13, 0.14, 0);
+      spout.rotation.z = -0.82;
+      k.add(spout);
+      const handle = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.012, 6, 14, Math.PI), ironMat);
+      handle.position.y = 0.22;
+      k.add(handle);
+      k.position.set(x, y, z);
+      k.rotation.y = rotY;
+      story.add(k);
+    };
+    addFireplaceKettle(-5.18, 0.12, -2.02, 0.45);
+    addFireplaceKettle(26.25, 0.12, -20.25, -Math.PI * 0.65);
 
     // --- 2. SPECULAR MELTED-SNOW PUDDLES, ANDEAN FROST RIME & BLOOD/DRAG FLOOR DECALS ---
     const puddleTex = createPuddleOrFrostTexture('puddle');
