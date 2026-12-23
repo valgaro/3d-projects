@@ -954,10 +954,10 @@ function buildPickupMesh(itemType: ItemType, accentHex: string): THREE.Group {
     const foldTop = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.035, 0.05), sideMat);
     foldTop.position.set(0, 0.20, 0);
     g.add(foldTop);
-  } else if (itemType === 'mate_kit' || itemType === 'mate_ready') {
+  } else if (itemType === 'mate' || itemType === 'mate_yerba' || itemType === 'mate_ready') {
     // Argentine gourd mate + metal bombilla
     const gourdMat = new THREE.MeshStandardMaterial({ color: 0x5c361e, roughness: 0.68, metalness: 0.08 });
-    const yerbaFillMat = new THREE.MeshStandardMaterial({ color: 0x4b6a2b, roughness: 0.92, metalness: 0.0 });
+    const yerbaFillMat = new THREE.MeshStandardMaterial({ color: itemType === 'mate' ? 0x2a1a10 : 0x4b6a2b, roughness: 0.92, metalness: 0.0 });
     const metalMat = new THREE.MeshStandardMaterial({ color: 0xd4d9df, roughness: 0.22, metalness: 0.9 });
     const gourd = new THREE.Mesh(new THREE.SphereGeometry(0.072, 12, 10), gourdMat);
     gourd.scale.set(1, 0.92, 1);
@@ -975,6 +975,53 @@ function buildPickupMesh(itemType: ItemType, accentHex: string): THREE.Group {
     bombilla.position.set(0.024, 0.135, 0);
     bombilla.rotation.z = -0.35;
     g.add(bombilla);
+  } else if (itemType === 'termo' || itemType === 'termo_hot') {
+    // Classic Argentine stainless-steel thermos
+    const steelMat = new THREE.MeshStandardMaterial({
+      color: itemType === 'termo_hot' ? 0xb8d4e8 : 0xbec5cc,
+      emissive: itemType === 'termo_hot' ? 0x0ea5e9 : 0x000000,
+      emissiveIntensity: itemType === 'termo_hot' ? 0.25 : 0,
+      roughness: 0.24,
+      metalness: 0.88,
+    });
+    const capMat = new THREE.MeshStandardMaterial({ color: 0x1e242b, roughness: 0.72, metalness: 0.12 });
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.058, 0.26, 14), steelMat);
+    body.position.y = 0.09;
+    body.castShadow = true;
+    g.add(body);
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.052, 0.045, 14), capMat);
+    cap.position.y = 0.235;
+    g.add(cap);
+    const handle = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.13, 0.032), capMat);
+    handle.position.set(0.068, 0.11, 0);
+    g.add(handle);
+  } else if (itemType === 'kettle' || itemType === 'kettle_hot') {
+    // Cast-iron Argentine kettle ("pava") pickup
+    const ironMat = new THREE.MeshStandardMaterial({
+      color: 0x26292e,
+      emissive: itemType === 'kettle_hot' ? 0xea580c : 0x3b1708,
+      emissiveIntensity: itemType === 'kettle_hot' ? 0.35 : 0.14,
+      roughness: 0.42,
+      metalness: 0.78,
+    });
+    const brassKnobMat = new THREE.MeshStandardMaterial({ color: 0xc49b56, roughness: 0.28, metalness: 0.85 });
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.135, 0.18, 14), ironMat);
+    body.position.y = 0.06;
+    body.castShadow = true;
+    g.add(body);
+    const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.092, 0.038, 14), ironMat);
+    lid.position.y = 0.16;
+    g.add(lid);
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 8), brassKnobMat);
+    knob.position.y = 0.19;
+    g.add(knob);
+    const spout = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.025, 0.15, 8), ironMat);
+    spout.position.set(0.12, 0.10, 0);
+    spout.rotation.z = -0.82;
+    g.add(spout);
+    const handle = new THREE.Mesh(new THREE.TorusGeometry(0.10, 0.011, 6, 14, Math.PI), ironMat);
+    handle.position.y = 0.17;
+    g.add(handle);
   } else if (itemType === 'first_aid') {
     // Classic RE cylindrical First-Aid Spray canister
     const canMat = new THREE.MeshStandardMaterial({
@@ -2519,42 +2566,6 @@ export class HotelWorld {
 
     // Manager's Study: Tall frosted north window looking at jagged granite Andean spires
     this.addAlpineWindow(story, 19.6, 2.32, -24.86, 0, 2.05, 1.78, true, 'ridge');
-
-    // Cast-iron Argentine kettles ("pavas") perched at the lit Lobby & Study fireplaces to refill thermos water
-    const addFireplaceKettle = (x: number, y: number, z: number, rotY: number) => {
-      const k = new THREE.Group();
-      const ironMat = new THREE.MeshStandardMaterial({
-        color: 0x26292e,
-        roughness: 0.42,
-        metalness: 0.78,
-        emissive: 0x3b1708,
-        emissiveIntensity: 0.25,
-      });
-      const brassKnobMat = new THREE.MeshStandardMaterial({ color: 0xc49b56, roughness: 0.28, metalness: 0.85 });
-      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.145, 0.20, 14), ironMat);
-      body.position.y = 0.10;
-      body.castShadow = true;
-      body.receiveShadow = true;
-      k.add(body);
-      const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.10, 0.04, 14), ironMat);
-      lid.position.y = 0.21;
-      k.add(lid);
-      const knob = new THREE.Mesh(new THREE.SphereGeometry(0.02, 8, 8), brassKnobMat);
-      knob.position.y = 0.245;
-      k.add(knob);
-      const spout = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.028, 0.17, 8), ironMat);
-      spout.position.set(0.13, 0.14, 0);
-      spout.rotation.z = -0.82;
-      k.add(spout);
-      const handle = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.012, 6, 14, Math.PI), ironMat);
-      handle.position.y = 0.22;
-      k.add(handle);
-      k.position.set(x, y, z);
-      k.rotation.y = rotY;
-      story.add(k);
-    };
-    addFireplaceKettle(-5.18, 0.12, -2.02, 0.45);
-    addFireplaceKettle(26.25, 0.12, -20.25, -Math.PI * 0.65);
 
     // --- 2. SPECULAR MELTED-SNOW PUDDLES, ANDEAN FROST RIME & BLOOD/DRAG FLOOR DECALS ---
     const puddleTex = createPuddleOrFrostTexture('puddle');

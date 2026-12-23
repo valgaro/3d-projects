@@ -72,19 +72,89 @@ export const ITEM_CATALOG: Record<ItemType, ItemDef> = {
     discardable: true,
     accentColor: '#4ade80',
   },
-  mate_kit: {
-    type: 'mate_kit',
-    name: 'Mate & Thermos',
-    shortLabel: 'Mate/Termo',
+  mate: {
+    type: 'mate',
+    name: 'Empty Mate Gourd',
+    shortLabel: 'Mate',
+    code: 'MATE',
+    w: 1,
+    h: 1,
+    maxStack: 1,
+    description:
+      'Traditional carved gourd with metal bombilla. Combine with Yerba Mate to fill it first.',
+    usable: false,
+    discardable: false,
+    accentColor: '#a3e635',
+  },
+  termo: {
+    type: 'termo',
+    name: 'Empty Thermos',
+    shortLabel: 'Thermos',
     code: 'TERMO',
     w: 1,
     h: 2,
     maxStack: 1,
     description:
-      'Traditional gourd, bombilla, and steel thermos. Refill hot water at a fireplace kettle, then combine with Yerba Mate to prepare a hot mate.',
-    usable: true,
+      'Steel thermos — currently empty. Find a kettle, heat water at a lit fireplace, and combine them to fill it.',
+    usable: false,
     discardable: false,
-    accentColor: '#84cc16',
+    accentColor: '#94a3b8',
+  },
+  termo_hot: {
+    type: 'termo_hot',
+    name: 'Hot Water Thermos',
+    shortLabel: 'Hot Thermos',
+    code: 'HOT-T',
+    w: 1,
+    h: 2,
+    maxStack: 1,
+    description:
+      'Steel thermos filled with boiling water. Combine with Mate with Yerba to brew a steaming hot mate.',
+    usable: false,
+    discardable: false,
+    accentColor: '#38bdf8',
+  },
+  kettle: {
+    type: 'kettle',
+    name: 'Cast-Iron Kettle (Pava)',
+    shortLabel: 'Kettle',
+    code: 'PAVA',
+    w: 1,
+    h: 2,
+    maxStack: 1,
+    description:
+      'Cold cast-iron kettle filled with tap water. Bring it to a lit fireplace and press [E] to boil the water.',
+    usable: false,
+    discardable: false,
+    accentColor: '#fb923c',
+  },
+  kettle_hot: {
+    type: 'kettle_hot',
+    name: 'Boiling Kettle (Pava)',
+    shortLabel: 'Hot Kettle',
+    code: 'PAVA+',
+    w: 1,
+    h: 2,
+    maxStack: 1,
+    description:
+      'Steaming boiling kettle fresh off the fire. Combine with your Empty Thermos to fill it with hot water.',
+    usable: false,
+    discardable: false,
+    accentColor: '#f97316',
+  },
+  mate_yerba: {
+    type: 'mate_yerba',
+    name: 'Mate with Yerba',
+    shortLabel: 'Dry Mate',
+    code: 'M+YRB',
+    w: 1,
+    h: 1,
+    maxStack: 1,
+    description:
+      'Gourd packed with dry Bariloche yerba. Combine with your Hot Water Thermos to prepare a healing mate.',
+    usable: false,
+    discardable: false,
+    accentColor: '#65a30d',
   },
   mate_ready: {
     type: 'mate_ready',
@@ -132,7 +202,7 @@ export const MAX_THERMOS_WATER = 2;
 
 export class GridInventory {
   items: InventoryItem[] = [];
-  thermosWater = 1;
+  thermosWater = 0;
   private nextId = 1;
 
   constructor() {
@@ -142,13 +212,12 @@ export class GridInventory {
   resetDefault(): void {
     this.items = [];
     this.nextId = 1;
-    this.thermosWater = 1;
-    // Survival horror Gendarme loadout: Pistol (2x2), 12 reserve 9mm rounds (2x1), 1 Defensive Dagger (1x2), Mate & Thermos (1x2), 1 Yerba packet (1x1)
+    this.thermosWater = 0;
+    // Survival horror Gendarme loadout: Pistol (2x2), 12 reserve 9mm rounds (2x1), 1 Defensive Dagger (1x2)
+    // Mate, Termo, Yerba, and Kettle must all be found & combined manually in the hotel!
     this.addItem('pistol', 1);
     this.addItem('ammo_9mm', 12);
     this.addItem('dagger', 1);
-    this.addItem('mate_kit', 1);
-    this.addItem('yerba', 1);
   }
 
   loadFromSnapshot(saved: InventoryItem[]): void {
@@ -292,25 +361,28 @@ export class GridInventory {
   }
 
   hasCombinableHerbs(): boolean {
-    return this.hasItemType('yerba') && this.hasItemType('mate_kit') && this.thermosWater > 0;
+    return (
+      (this.hasItemType('mate') && this.hasItemType('yerba')) ||
+      (this.hasItemType('kettle_hot') && this.hasItemType('termo')) ||
+      (this.hasItemType('mate_yerba') && this.hasItemType('termo_hot'))
+    );
   }
 
-  refillThermos(): boolean {
-    if (this.thermosWater >= MAX_THERMOS_WATER) return false;
-    this.thermosWater = MAX_THERMOS_WATER;
+  heatKettle(): boolean {
+    const k = this.items.find((i) => i.type === 'kettle');
+    if (!k) return false;
+    k.type = 'kettle_hot';
     return true;
   }
 
-  prepareMate(): { ok: boolean; reason: 'ok' | 'no_yerba' | 'no_kit' | 'no_water' | 'no_space' } {
-    if (!this.hasItemType('mate_kit')) return { ok: false, reason: 'no_kit' };
-    if (!this.hasItemType('yerba')) return { ok: false, reason: 'no_yerba' };
-    if (this.thermosWater <= 0) return { ok: false, reason: 'no_water' };
-    const slot = this.findFreeSlot(ITEM_CATALOG.mate_ready.w, ITEM_CATALOG.mate_ready.h);
-    if (!slot) return { ok: false, reason: 'no_space' };
-    this.consumeOne('yerba');
-    this.thermosWater = Math.max(0, this.thermosWater - 1);
-    this.addItem('mate_ready', 1);
-    return { ok: true, reason: 'ok' };
+  refillThermos(): boolean {
+    const t = this.items.find((i) => i.type === 'termo');
+    if (!t || !this.hasItemType('kettle_hot')) return false;
+    t.type = 'termo_hot';
+    this.thermosWater = MAX_THERMOS_WATER;
+    const kh = this.items.find((i) => i.type === 'kettle_hot');
+    if (kh) kh.type = 'kettle';
+    return true;
   }
 
   consumeOne(type: ItemType): boolean {
@@ -342,18 +414,13 @@ export class GridInventory {
 
   canCombine(a: InventoryItem, b: InventoryItem): boolean {
     if (a.id === b.id) return false;
-    if (
-      (a.type === 'yerba' && b.type === 'mate_kit') ||
-      (a.type === 'mate_kit' && b.type === 'yerba')
-    ) {
-      return true;
-    }
-    if (
-      (a.type === 'ammo_9mm' && b.type === 'pistol') ||
-      (a.type === 'pistol' && b.type === 'ammo_9mm')
-    ) {
-      return true;
-    }
+    const pair = (t1: ItemType, t2: ItemType) =>
+      (a.type === t1 && b.type === t2) || (a.type === t2 && b.type === t1);
+    if (pair('mate', 'yerba')) return true;
+    if (pair('kettle_hot', 'termo')) return true;
+    if (pair('kettle_hot', 'termo_hot')) return this.thermosWater < MAX_THERMOS_WATER;
+    if (pair('mate_yerba', 'termo_hot')) return true;
+    if (pair('ammo_9mm', 'pistol')) return true;
     if (a.type === 'ammo_9mm' && b.type === 'ammo_9mm') {
       const maxStack = ITEM_CATALOG.ammo_9mm.maxStack;
       return a.qty < maxStack && b.qty < maxStack;
@@ -371,25 +438,44 @@ export class GridInventory {
     if (!a || !b || !this.canCombine(a, b)) {
       return { ok: false, message: 'These items cannot be combined.' };
     }
-    if (
-      (a.type === 'yerba' && b.type === 'mate_kit') ||
-      (a.type === 'mate_kit' && b.type === 'yerba')
-    ) {
-      const res = this.prepareMate();
-      if (res.ok) {
-        return {
-          ok: true,
-          message: `Prepared a hot mate! (${this.thermosWater}/${MAX_THERMOS_WATER} water left in thermos)`,
-        };
-      }
-      if (res.reason === 'no_water') {
-        return { ok: false, message: 'Thermos is empty! Refill hot water at a fireplace kettle.' };
-      }
-      if (res.reason === 'no_space') {
-        return { ok: false, message: 'Attaché Case is full — free 1 slot first.' };
-      }
-      return { ok: false, message: 'Need both Yerba Mate and Mate & Thermos.' };
+    const pair = (t1: ItemType, t2: ItemType) =>
+      (a.type === t1 && b.type === t2) || (a.type === t2 && b.type === t1);
+
+    // Step 1: Mate + Yerba -> Mate with Yerba
+    if (pair('mate', 'yerba')) {
+      const mateItem = a.type === 'mate' ? a : b;
+      const yerbaItem = a.type === 'yerba' ? a : b;
+      mateItem.type = 'mate_yerba';
+      yerbaItem.qty -= 1;
+      if (yerbaItem.qty <= 0) this.removeItem(yerbaItem.id);
+      return { ok: true, message: 'Packed the gourd with Yerba Mate! Now pour hot water from the thermos.' };
     }
+
+    // Step 2: Boiling Kettle + Thermos -> Hot Water Thermos (returns cold Kettle)
+    if (pair('kettle_hot', 'termo') || pair('kettle_hot', 'termo_hot')) {
+      const kettleItem = a.type === 'kettle_hot' ? a : b;
+      const termoItem = a.type === 'kettle_hot' ? b : a;
+      kettleItem.type = 'kettle';
+      termoItem.type = 'termo_hot';
+      this.thermosWater = MAX_THERMOS_WATER;
+      return { ok: true, message: `Filled the thermos with boiling water! (${this.thermosWater}/${MAX_THERMOS_WATER})` };
+    }
+
+    // Step 3: Mate with Yerba + Hot Water Thermos -> Prepared Hot Mate
+    if (pair('mate_yerba', 'termo_hot')) {
+      const mateItem = a.type === 'mate_yerba' ? a : b;
+      const termoItem = a.type === 'termo_hot' ? a : b;
+      mateItem.type = 'mate_ready';
+      this.thermosWater = Math.max(0, this.thermosWater - 1);
+      if (this.thermosWater <= 0) {
+        termoItem.type = 'termo';
+      }
+      return {
+        ok: true,
+        message: `Prepared a steaming hot mate! (${this.thermosWater}/${MAX_THERMOS_WATER} water left)`,
+      };
+    }
+
     if (a.type === 'ammo_9mm' && b.type === 'ammo_9mm') {
       const maxStack = ITEM_CATALOG.ammo_9mm.maxStack;
       const move = Math.min(b.qty, maxStack - a.qty);
@@ -398,10 +484,7 @@ export class GridInventory {
       if (b.qty <= 0) this.removeItem(b.id);
       return { ok: true, message: 'Consolidated 9mm ammunition boxes.' };
     }
-    if (
-      (a.type === 'ammo_9mm' && b.type === 'pistol') ||
-      (a.type === 'pistol' && b.type === 'ammo_9mm')
-    ) {
+    if (pair('ammo_9mm', 'pistol')) {
       const loaded = onReloadPistol();
       return loaded > 0
         ? { ok: true, message: `Loaded ${loaded} round${loaded > 1 ? 's' : ''} into the 9mm Pistol.` }

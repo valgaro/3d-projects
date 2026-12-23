@@ -8,7 +8,12 @@ export type ItemType =
   | 'dagger'
   | 'first_aid'
   | 'yerba'
-  | 'mate_kit'
+  | 'mate'
+  | 'termo'
+  | 'termo_hot'
+  | 'kettle'
+  | 'kettle_hot'
+  | 'mate_yerba'
   | 'mate_ready'
   | 'study_key'
   | 'master_key';

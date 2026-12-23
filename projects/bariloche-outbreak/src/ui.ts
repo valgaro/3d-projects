@@ -69,19 +69,39 @@ function getItemSvg(type: ItemType): string {
       </svg>`;
     case 'yerba':
       return `<img src="assets/art/yerba_mate_pack.jpg" alt="Yerba Mate" style="width:100%;height:100%;object-fit:contain;border-radius:3px;filter:drop-shadow(0 2px 4px rgba(0,0,0,0.65));"/>`;
-    case 'mate_kit':
+    case 'mate':
+      return `<svg viewBox="0 0 44 44" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <circle cx="21" cy="28" r="10" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="2"/>
+        <ellipse cx="21" cy="19.5" rx="7" ry="2" stroke="currentColor" stroke-width="1.5"/>
+        <path d="M24 20L32 9" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>
+      </svg>`;
+    case 'mate_yerba':
+      return `<svg viewBox="0 0 44 44" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <circle cx="21" cy="28" r="10" fill="currentColor" fill-opacity="0.28" stroke="currentColor" stroke-width="2"/>
+        <ellipse cx="21" cy="19.5" rx="7.2" ry="2.4" fill="currentColor" fill-opacity="0.5" stroke="currentColor" stroke-width="1.5"/>
+        <path d="M24 20L32 9" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+      </svg>`;
+    case 'termo':
+    case 'termo_hot':
       return `<svg viewBox="0 0 36 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <rect x="8" y="8" width="12" height="44" rx="4" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.9"/>
-        <rect x="10" y="4" width="8" height="4" rx="1" fill="currentColor" fill-opacity="0.35" stroke="currentColor" stroke-width="1.4"/>
-        <path d="M20 18H23V34H20" stroke="currentColor" stroke-width="1.6"/>
-        <circle cx="26" cy="48" r="6.5" fill="currentColor" fill-opacity="0.28" stroke="currentColor" stroke-width="1.8"/>
-        <path d="M28 43L33 34" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
+        <rect x="10" y="10" width="14" height="44" rx="4" fill="currentColor" fill-opacity="${type === 'termo_hot' ? '0.36' : '0.16'}" stroke="currentColor" stroke-width="2"/>
+        <rect x="12" y="5" width="10" height="5" rx="1.5" fill="currentColor" fill-opacity="0.3" stroke="currentColor" stroke-width="1.5"/>
+        <path d="M24 20H28V38H24" stroke="currentColor" stroke-width="1.8"/>
+        ${type === 'termo_hot' ? '<path d="M14 30H20M14 36H20" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>' : ''}
+      </svg>`;
+    case 'kettle':
+    case 'kettle_hot':
+      return `<svg viewBox="0 0 44 44" fill="none" xmlns="http://www.w3.org/2000/svg">
+        ${type === 'kettle_hot' ? '<path d="M16 10C15 7 17 5 16 3M24 9C23 6 25 4 24 2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>' : ''}
+        <path d="M11 26C11 19 15 15 21 15C27 15 31 19 31 26L30 34H12L11 26Z" fill="currentColor" fill-opacity="${type === 'kettle_hot' ? '0.38' : '0.18'}" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+        <path d="M15 15C15 10 27 10 27 15" stroke="currentColor" stroke-width="1.9"/>
+        <path d="M31 24L38 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
       </svg>`;
     case 'mate_ready':
       return `<svg viewBox="0 0 44 44" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <path d="M16 12C15 9 17 7 16 5M22 11C21 8 23 6 22 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-opacity="0.8"/>
-        <circle cx="21" cy="27" r="10.5" fill="currentColor" fill-opacity="0.3" stroke="currentColor" stroke-width="2"/>
-        <ellipse cx="21" cy="18.5" rx="7.5" ry="2.2" fill="currentColor" fill-opacity="0.35" stroke="currentColor" stroke-width="1.5"/>
+        <path d="M16 12C15 9 17 7 16 5M22 11C21 8 23 6 22 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-opacity="0.85"/>
+        <circle cx="21" cy="27" r="10.5" fill="currentColor" fill-opacity="0.34" stroke="currentColor" stroke-width="2"/>
+        <ellipse cx="21" cy="18.5" rx="7.5" ry="2.2" fill="currentColor" fill-opacity="0.4" stroke="currentColor" stroke-width="1.5"/>
         <path d="M24 19L33 7" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
       </svg>`;
     case 'study_key':
@@ -110,7 +130,12 @@ function getItemCategory(type: ItemType, lang: Lang): { label: string; cls: stri
       return { label: t.catDefense, cls: 'cat-defense' };
     case 'first_aid':
     case 'yerba':
-    case 'mate_kit':
+    case 'mate':
+    case 'termo':
+    case 'termo_hot':
+    case 'kettle':
+    case 'kettle_hot':
+    case 'mate_yerba':
     case 'mate_ready':
       return { label: t.catMedical, cls: 'cat-medical' };
     case 'study_key':

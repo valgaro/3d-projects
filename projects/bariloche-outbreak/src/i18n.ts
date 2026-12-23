@@ -431,7 +431,12 @@ export const ITEM_CODE: Record<Lang, Record<ItemType, string>> = {
     dagger: 'DEF',
     first_aid: 'MED+',
     yerba: 'YERBA',
-    mate_kit: 'TERMO',
+    mate: 'MATE',
+    termo: 'TERMO',
+    termo_hot: 'HOT-T',
+    kettle: 'PAVA',
+    kettle_hot: 'PAVA+',
+    mate_yerba: 'M+YRB',
     mate_ready: 'MATE+',
     study_key: 'KEY-S',
     master_key: 'KEY-M',
@@ -442,7 +447,12 @@ export const ITEM_CODE: Record<Lang, Record<ItemType, string>> = {
     dagger: 'DEF.',
     first_aid: 'MED+',
     yerba: 'YERBA',
-    mate_kit: 'TERMO',
+    mate: 'MATE',
+    termo: 'TERMO',
+    termo_hot: 'T-CAL',
+    kettle: 'PAVA',
+    kettle_hot: 'PAVA+',
+    mate_yerba: 'M+YRB',
     mate_ready: 'MATE+',
     study_key: 'LLAVE',
     master_key: 'MAEST.',
@@ -483,11 +493,35 @@ export const ITEM_TEXT: Record<
       description:
         'Classic Bariloche 500g yerba mate packet. Combine with your Mate & Thermos (with hot water) to prepare a healing mate.',
     },
-    mate_kit: {
-      name: 'Mate & Thermos',
-      shortLabel: 'Mate/Termo',
-      description:
-        'Gourd, bombilla, and steel thermos. Refill hot water at a fireplace kettle, then combine with Yerba Mate to brew a mate.',
+    mate: {
+      name: 'Empty Mate Gourd',
+      shortLabel: 'Mate',
+      description: 'Traditional carved gourd with bombilla. Combine with Yerba Mate to pack it first.',
+    },
+    termo: {
+      name: 'Empty Thermos',
+      shortLabel: 'Thermos',
+      description: 'Empty steel thermos. Find a kettle, heat water at a lit fireplace, and combine them to fill it.',
+    },
+    termo_hot: {
+      name: 'Hot Water Thermos',
+      shortLabel: 'Hot Thermos',
+      description: 'Thermos filled with boiling water. Combine with Mate with Yerba to prepare a healing mate.',
+    },
+    kettle: {
+      name: 'Cast-Iron Kettle (Pava)',
+      shortLabel: 'Kettle',
+      description: 'Cold kettle filled with water. Bring it to a lit fireplace and press [E] to heat the water.',
+    },
+    kettle_hot: {
+      name: 'Boiling Kettle (Pava)',
+      shortLabel: 'Hot Kettle',
+      description: 'Steaming kettle fresh off the fire. Combine with your Empty Thermos to fill it with hot water.',
+    },
+    mate_yerba: {
+      name: 'Mate with Yerba',
+      shortLabel: 'Dry Mate',
+      description: 'Gourd packed with dry Bariloche yerba. Combine with your Hot Water Thermos to finish brewing.',
     },
     mate_ready: {
       name: 'Prepared Hot Mate',
@@ -536,13 +570,37 @@ export const ITEM_TEXT: Record<
       name: 'Paquete de Yerba Mate',
       shortLabel: 'Yerba Mate',
       description:
-        'Paquete clásico de 500g de Bariloche. Combinalo con el Mate y Termo (con agua caliente) para cebar un mate curativo.',
+        'Paquete clásico de 500g de Bariloche. Combinalo con el Mate vacío para armarlo.',
     },
-    mate_kit: {
-      name: 'Mate y Termo',
-      shortLabel: 'Mate/Termo',
-      description:
-        'Porongo, bombilla y termo de acero. Recargá agua caliente en la pava del hogar y combinalo con Yerba Mate para prepararlo.',
+    mate: {
+      name: 'Mate Vacío',
+      shortLabel: 'Mate',
+      description: 'Porongo tradicional con bombilla. Combinalo primero con Yerba Mate para prepararlo.',
+    },
+    termo: {
+      name: 'Termo Vacío',
+      shortLabel: 'Termo',
+      description: 'Termo de acero sin agua. Buscá una pava, calentá agua en el fuego y combinalos para llenarlo.',
+    },
+    termo_hot: {
+      name: 'Termo con Agua Caliente',
+      shortLabel: 'Termo Cal.',
+      description: 'Termo lleno de agua caliente. Combinalo con el Mate con Yerba para cebar un mate curativo.',
+    },
+    kettle: {
+      name: 'Pava de Hierro',
+      shortLabel: 'Pava',
+      description: 'Pava fría con agua. Llevala a un hogar encendido y apretá [E] para calentarla.',
+    },
+    kettle_hot: {
+      name: 'Pava Hirviendo',
+      shortLabel: 'Pava Cal.',
+      description: 'Pava recién salida del fuego. Combinala con el Termo vacío para llenarlo de agua caliente.',
+    },
+    mate_yerba: {
+      name: 'Mate con Yerba',
+      shortLabel: 'Mate c/Yrb',
+      description: 'Mate armado con yerba seca. Combinalo con el Termo con Agua Caliente para terminarlo.',
     },
     mate_ready: {
       name: 'Mate Cebado Caliente',

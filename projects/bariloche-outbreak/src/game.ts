@@ -1541,7 +1541,7 @@ export class BarilocheGame {
       }
       this.hp = Math.min(100, this.hp + 60);
       this.herbFortitudeTimer = 12.0;
-      this.inventory.removeItem(item.id);
+      item.type = 'mate'; // Return empty reusable gourd!
       this.audio.playSfx('pickup');
       this.ui.showBanner(
         this.lang === 'es'
@@ -1549,35 +1549,6 @@ export class BarilocheGame {
           : 'Drank a steaming hot mate (+60 HP · steady aim).',
         2.6
       );
-    } else if (item.type === 'yerba' || item.type === 'mate_kit') {
-      const prep = this.inventory.prepareMate();
-      if (prep.ok) {
-        this.audio.playSfx('pickup');
-        this.ui.showBanner(
-          this.lang === 'es'
-            ? `¡Mate cebado listo! (Termo: ${this.inventory.thermosWater}/2)`
-            : `Hot mate ready! (Thermos water: ${this.inventory.thermosWater}/2)`,
-          2.6
-        );
-      } else if (prep.reason === 'no_water') {
-        this.audio.playSfx('empty_click');
-        this.ui.showBanner(
-          this.lang === 'es'
-            ? 'Termo vacío — recargá agua caliente en la pava de un hogar encendido.'
-            : 'Thermos empty — refill hot water at a lit fireplace kettle.',
-          3.0
-        );
-      } else if (prep.reason === 'no_yerba') {
-        this.audio.playSfx('empty_click');
-        this.ui.showBanner(
-          this.lang === 'es'
-            ? 'Necesitás un paquete de Yerba Mate para cebar.'
-            : 'You need a Yerba Mate package to brew.',
-          2.6
-        );
-      } else if (prep.reason === 'no_space') {
-        this.ui.showBanner(t.bannerCaseFull, 2.4);
-      }
     } else if (item.type === 'first_aid') {
       if (this.hp >= 100) {
         this.ui.showBanner(t.bannerHealthFull, 1.8);
@@ -1599,24 +1570,33 @@ export class BarilocheGame {
     const res = this.inventory.combineItems(idA, idB, () => this.reloadInstant());
     let msg = res.message;
     if (a && b) {
-      if (
-        (a.type === 'yerba' && b.type === 'mate_kit') ||
-        (a.type === 'mate_kit' && b.type === 'yerba')
-      ) {
-        msg = res.ok
-          ? this.lang === 'es'
+      if (res.ok && (a.type === 'mate_yerba' || b.type === 'mate_yerba')) {
+        msg =
+          this.lang === 'es'
+            ? 'Armaste el mate con yerba. Ahora combinalo con el Termo con Agua Caliente.'
+            : 'Packed the gourd with yerba. Now combine it with the Hot Water Thermos.';
+      } else if (res.ok && (a.type === 'termo_hot' || b.type === 'termo_hot') && (a.type === 'kettle' || b.type === 'kettle')) {
+        msg =
+          this.lang === 'es'
+            ? `Llenaste el termo con agua caliente (${this.inventory.thermosWater}/2).`
+            : `Filled the thermos with boiling water (${this.inventory.thermosWater}/2).`;
+      } else if (res.ok && (a.type === 'mate_ready' || b.type === 'mate_ready')) {
+        msg =
+          this.lang === 'es'
             ? `¡Mate cebado listo! (Termo: ${this.inventory.thermosWater}/2)`
-            : `Hot mate ready! (Thermos water: ${this.inventory.thermosWater}/2)`
-          : res.message;
-      } else if (!res.ok && res.message.includes('full')) msg = t.bannerMagAlreadyFull;
-      else if (!res.ok) msg = t.combineFail;
-      else if (a.type === 'ammo_9mm' && b.type === 'ammo_9mm') msg = t.combineAmmo;
-      else {
+            : `Hot mate ready! (Thermos water: ${this.inventory.thermosWater}/2)`;
+      } else if (!res.ok && res.message.includes('full')) {
+        msg = t.bannerMagAlreadyFull;
+      } else if (!res.ok) {
+        msg = t.combineFail;
+      } else if (a.type === 'ammo_9mm' && b.type === 'ammo_9mm') {
+        msg = t.combineAmmo;
+      } else {
         const m = /(\d+)/.exec(res.message);
         msg = m ? t.combineReloaded(Number(m[1])) : t.combineNothing;
       }
     }
-    this.ui.showBanner(msg, 2.4);
+    this.ui.showBanner(msg, 2.6);
     if (res.ok) this.audio.playSfx('reload');
     this.syncHud();
     this.ui.renderInventory(this.inventory, this.magAmmo, this.collectedDiaries);
@@ -2252,13 +2232,13 @@ export class BarilocheGame {
     if (env) {
       this.world.playerRig.triggerInteract();
       if (env.id === 'env_lobby_fireplace' || env.id === 'env_study_fireplace') {
-        if (this.inventory.refillThermos()) {
+        if (this.inventory.heatKettle()) {
           this.audio.playSfx('pickup', { volume: 0.9, rate: 0.85 });
           this.ui.showBanner(
             this.lang === 'es'
-              ? 'Termo recargado con agua caliente de la pava (2/2).'
-              : 'Thermos refilled with boiling water from the kettle (2/2).',
-            2.8
+              ? 'Calentaste el agua en el fuego. Combinala con el Termo [Tab] para llenarlo.'
+              : 'Boiled the water over the fire! Combine the Hot Kettle with your Thermos [Tab].',
+            3.2
           );
           this.syncHud();
           return;
