@@ -314,6 +314,7 @@ export class BarilocheGame {
           this.ui.setMuted(this.audio.isMuted());
         },
         onToggleLanguage: () => this.toggleLanguage(),
+        onToggleProMode: () => this.toggleProMode(),
         onCloseNote: () => this.closeNote(),
         onLoadCheckpoint: () => this.restoreLastCheckpoint(),
         onRestartGame: () => this.startNewGame(),
@@ -406,6 +407,8 @@ export class BarilocheGame {
     });
 
     this.ui.setMuted(this.audio.isMuted());
+    this.ui.setProMode(this.proMode);
+    this.world.setProMode(this.proMode);
     this.ui.setReady(this.savedCheckpointAvailable);
     this.setScreen('title');
     this.registerWindowHandle();
@@ -1123,6 +1126,36 @@ export class BarilocheGame {
         DIARY_PAGES.length
       );
     }
+  }
+
+  private proMode = (() => {
+    try {
+      return localStorage.getItem('bariloche_pro_mode') === '1';
+    } catch {
+      return false;
+    }
+  })();
+
+  toggleProMode(): void {
+    this.proMode = !this.proMode;
+    try {
+      localStorage.setItem('bariloche_pro_mode', this.proMode ? '1' : '0');
+    } catch { /* ignore */ }
+    this.ui.setProMode(this.proMode);
+    this.world.setProMode(this.proMode);
+    if (this.proMode) {
+      this.ui.setInteractPrompt(null);
+    }
+    this.ui.showBanner(
+      this.lang === 'es'
+        ? this.proMode
+          ? 'MODO PRO ACTIVADO — Sin brillos ni avisos'
+          : 'MODO ESTÁNDAR ACTIVADO'
+        : this.proMode
+          ? 'PRO MODE ON — No highlights or prompts'
+          : 'STANDARD MODE ON',
+      2.4
+    );
   }
 
   setScreen(next: ScreenState): void {

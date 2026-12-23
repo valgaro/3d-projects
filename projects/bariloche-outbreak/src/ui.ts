@@ -11,6 +11,7 @@ export interface UICallbacks {
   onTogglePause: () => void;
   onToggleMute: () => void;
   onToggleLanguage: () => void;
+  onToggleProMode?: () => void;
   onCloseNote: () => void;
   onLoadCheckpoint: () => void;
   onRestartGame: () => void;
@@ -145,6 +146,8 @@ export class GameUI {
   private btnStart = document.getElementById('btn-start') as HTMLButtonElement;
   private btnContinue = document.getElementById('btn-continue') as HTMLButtonElement;
   private btnTitleLang = document.getElementById('btn-title-lang') as HTMLButtonElement;
+  private btnTitlePro = document.getElementById('btn-title-pro') as HTMLButtonElement | null;
+  private proMode = false;
   private titleHint = document.getElementById('title-controls-hint')!;
 
   // HUD elements
@@ -152,6 +155,7 @@ export class GameUI {
   private objectiveEl = document.getElementById('hud-objective')!;
   private btnHudInv = document.getElementById('btn-hud-inventory') as HTMLButtonElement;
   private btnHudPause = document.getElementById('btn-hud-pause') as HTMLButtonElement;
+  private btnHudPro = document.getElementById('btn-hud-pro') as HTMLButtonElement | null;
   private btnHudLang = document.getElementById('btn-hud-lang') as HTMLButtonElement;
   private btnMute = document.getElementById('btn-hud-mute') as HTMLButtonElement;
   private checkpointToast = document.getElementById('checkpoint-toast')!;
@@ -319,6 +323,7 @@ export class GameUI {
     this.btnStart.textContent = this.isReady ? t.btnStart : t.btnLoading;
     this.btnContinue.textContent = t.btnContinue;
     this.btnTitleLang.textContent = this.lang === 'es' ? 'IDIOMA: ES (ARG)' : 'LANG: EN (US)';
+    this.updateProModeLabels();
 
     const coarse = window.matchMedia?.('(pointer: coarse)').matches;
     this.titleHint.innerHTML = coarse ? t.controlsTouchHtml : t.controlsDesktopHtml;
@@ -399,6 +404,15 @@ export class GameUI {
       this.btnHudLang.blur();
       this.cb.onUiClick();
       this.cb.onToggleLanguage();
+    });
+    this.btnTitlePro?.addEventListener('click', () => {
+      this.cb.onUiClick();
+      this.cb.onToggleProMode?.();
+    });
+    this.btnHudPro?.addEventListener('click', () => {
+      this.btnHudPro?.blur();
+      this.cb.onUiClick();
+      this.cb.onToggleProMode?.();
     });
     this.btnMute.addEventListener('click', () => {
       this.btnMute.blur();
@@ -745,8 +759,34 @@ export class GameUI {
     }
   }
 
+  private updateProModeLabels(): void {
+    if (this.btnTitlePro) {
+      this.btnTitlePro.textContent =
+        this.lang === 'es'
+          ? this.proMode
+            ? 'MODO: PRO (SIN AYUDAS)'
+            : 'MODO: ESTÁNDAR'
+          : this.proMode
+            ? 'MODE: PRO (NO PROMPTS)'
+            : 'MODE: STANDARD';
+    }
+    if (this.btnHudPro) {
+      this.btnHudPro.textContent = this.proMode ? 'PRO' : 'STD';
+      this.btnHudPro.style.borderColor = this.proMode ? '#f59e0b' : '';
+      this.btnHudPro.style.color = this.proMode ? '#fbbf24' : '';
+    }
+  }
+
+  setProMode(enabled: boolean): void {
+    this.proMode = enabled;
+    this.updateProModeLabels();
+    if (enabled) {
+      this.interactPrompt.classList.add('hidden');
+    }
+  }
+
   setInteractPrompt(text: string | null, screenX?: number, screenY?: number): void {
-    if (!text) {
+    if (this.proMode || !text) {
       this.interactPrompt.classList.add('hidden');
       return;
     }

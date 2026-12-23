@@ -1090,6 +1090,9 @@ export class HotelWorld {
   private lanternFlameMat: THREE.MeshBasicMaterial | null = null;
   private radioDialMat: THREE.MeshStandardMaterial | null = null;
   private artTextures: Record<string, THREE.Texture> = {};
+  private proMode = false;
+  private diaryPageMat: THREE.MeshStandardMaterial | null = null;
+  private pickupHighlightMats: Array<{ mat: THREE.MeshStandardMaterial; baseEmissive: number }> = [];
   private blizzardWindowMat: THREE.ShaderMaterial;
   private blizzardWindowMats: Record<WindowVariant, THREE.ShaderMaterial>;
   private lightShaftMat: THREE.ShaderMaterial;
@@ -1431,11 +1434,21 @@ export class HotelWorld {
       });
     }
 
-    // Build bespoke 3D survival-horror Pickup items (ammo boxes, combat dagger, potted herbs, first-aid spray, ornate keys)
+    // Build bespoke 3D survival-horror Pickup items (ammo boxes, combat dagger, yerba mate, first-aid spray, ornate keys)
     for (const def of PICKUPS) {
       const itemDef = ITEM_CATALOG[def.itemType];
       const group = buildPickupMesh(def.itemType, itemDef.accentColor);
       group.position.set(def.pos[0], def.pos[1], def.pos[2]);
+      group.traverse((obj) => {
+        if (obj instanceof THREE.Mesh) {
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          for (const m of mats) {
+            if (m instanceof THREE.MeshStandardMaterial && m.emissiveIntensity > 0) {
+              this.pickupHighlightMats.push({ mat: m, baseEmissive: m.emissiveIntensity });
+            }
+          }
+        }
+      });
       this.scene.add(group);
       this.pickups.push({ def, group, collected: false });
     }
@@ -1453,6 +1466,7 @@ export class HotelWorld {
       metalness: 0.05,
       side: THREE.DoubleSide,
     });
+    this.diaryPageMat = pageMat;
     const diaryGlintGeo = new THREE.OctahedronGeometry(0.055, 0);
     const diaryRingGeo = new THREE.RingGeometry(0.18, 0.23, 20);
     diaryRingGeo.rotateX(-Math.PI / 2);
@@ -3088,6 +3102,27 @@ export class HotelWorld {
     this.tracerTimer = 0.065;
   }
 
+  setProMode(enabled: boolean): void {
+    this.proMode = enabled;
+    if (this.diaryPageMat) {
+      this.diaryPageMat.emissiveIntensity = enabled ? 0 : 0.24;
+    }
+    for (const entry of this.pickupHighlightMats) {
+      entry.mat.emissiveIntensity = enabled ? 0 : entry.baseEmissive;
+    }
+    for (const d of this.diaries) {
+      if (enabled) {
+        d.glint.visible = false;
+        d.ring.visible = false;
+      }
+    }
+    for (const pk of this.pickups) {
+      if (enabled && !pk.collected) {
+        pk.group.position.y = pk.def.pos[1];
+      }
+    }
+  }
+
   tickVfx(dt: number, elapsed: number): void {
     // Animate frosted alpine storm windows & volumetric dust motes (synced to player's flashlight cone)
     for (const wMat of Object.values(this.blizzardWindowMats)) {
@@ -3101,16 +3136,20 @@ export class HotelWorld {
       this.dustMotesMat.uniforms.uFlashDir.value.copy(this.tmpFlashDir);
     }
 
-    // Animate pickups (gentle RE bob & rotation)
+    // Animate pickups (gentle RE bob & rotation in Standard mode; still & grounded in Pro Mode)
     for (const pk of this.pickups) {
       if (pk.collected) continue;
-      pk.group.position.y = pk.def.pos[1] + Math.sin(elapsed * 3.0 + pk.def.pos[0]) * 0.04;
-      pk.group.rotation.y = elapsed * 1.45;
+      if (this.proMode) {
+        pk.group.position.y = pk.def.pos[1];
+      } else {
+        pk.group.position.y = pk.def.pos[1] + Math.sin(elapsed * 3.0 + pk.def.pos[0]) * 0.04;
+        pk.group.rotation.y = elapsed * 1.45;
+      }
     }
 
-    // Animate unread diary page glints
+    // Animate unread diary page glints (completely hidden in Pro Mode)
     for (const d of this.diaries) {
-      const showGlint = !d.collected;
+      const showGlint = !d.collected && !this.proMode;
       d.glint.visible = showGlint;
       d.ring.visible = showGlint;
       if (showGlint) {
