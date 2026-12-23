@@ -238,6 +238,17 @@ func _build_doors() -> void:
 		parent.add_child(holder)
 		door_nodes[str(d.get("id", ""))] = holder
 
+		# Brass lock indicator plaque for locked doors (matches world.ts)
+		if str(d.get("requiredKey", "")) != "":
+			var lock_mat := StandardMaterial3D.new()
+			lock_mat.albedo_color = Color(0.85, 0.47, 0.02)
+			lock_mat.emission_enabled = true
+			lock_mat.emission = Color(0.70, 0.33, 0.04)
+			lock_mat.emission_energy_multiplier = 0.8
+			lock_mat.metallic = 0.78
+			lock_mat.roughness = 0.30
+			_add_visual_box(parent, "LockPlaque_" + str(d.get("id", "")), Vector3(d_pos.x, 1.35, d_pos.z), Vector3(0.18, 0.24, 0.16), lock_mat)
+
 
 func _build_pickups() -> void:
 	var pickups: Array = DataLoader.hotel.get("pickups", [])
@@ -344,53 +355,117 @@ func _build_diaries() -> void:
 
 
 func _build_room_decor() -> void:
-	# 4 Nano Banana storm windows with parallax/Fresnel shader
-	_add_window("lobby", Vector3(2.8, 2.2, -5.94), 0.0, Vector2(2.6, 1.9), "res://assets/art/window_lake_storm.jpg")
-	_add_window("west_corridor", Vector3(-22.0, 2.0, -3.14), 0.0, Vector2(2.2, 1.5), "res://assets/art/window_porch_snow.jpg")
-	_add_window("dining_hall", Vector3(-22.0, 2.2, -25.94), 0.0, Vector2(3.2, 2.0), "res://assets/art/window_forest_storm.jpg")
-	_add_window("study", Vector3(22.0, 2.2, -24.94), 0.0, Vector2(2.8, 1.9), "res://assets/art/window_study_ridge.jpg")
+	# All 8 Nano Banana storm windows matching projects/bariloche-outbreak/src/world.ts
+	_add_window("lobby", Vector3(4.1, 2.38, -5.86), 0.0, Vector2(2.25, 1.85), "res://assets/art/window_lake_storm.jpg", true)
+	_add_window("lobby", Vector3(-3.2, 2.38, 5.86), PI, Vector2(2.4, 1.85), "res://assets/art/window_porch_snow.jpg", true)
+	_add_window("west_corridor", Vector3(-21.8, 2.28, -3.06), 0.0, Vector2(1.8, 1.55), "res://assets/art/window_forest_storm.jpg", true)
+	_add_window("dining_hall", Vector3(-25.8, 2.42, -25.86), 0.0, Vector2(2.15, 1.95), "res://assets/art/window_lake_storm.jpg", true)
+	_add_window("dining_hall", Vector3(-18.2, 2.42, -25.86), 0.0, Vector2(2.15, 1.95), "res://assets/art/window_lake_storm.jpg", true)
+	_add_window("east_gallery", Vector3(17.4, 2.28, -3.46), 0.0, Vector2(1.75, 1.55), "res://assets/art/window_forest_storm.jpg", true)
+	_add_window("east_gallery", Vector3(24.8, 2.28, 3.46), PI, Vector2(1.75, 1.55), "res://assets/art/window_porch_snow.jpg", false)
+	_add_window("study", Vector3(19.6, 2.32, -24.86), 0.0, Vector2(2.05, 1.78), "res://assets/art/window_study_ridge.jpg", true)
 
-	# Signs & framed paintings
-	_add_frame("lobby", Vector3(0.0, 3.0, -5.93), 0.0, Vector2(2.4, 0.7), "res://assets/art/sign_hotel_lobby.jpg")
-	_add_frame("lobby", Vector3(-3.8, 2.35, -5.93), 0.0, Vector2(1.4, 1.0), "res://assets/art/painting_tronador.jpg")
-	_add_frame("west_corridor", Vector3(-18.5, 2.7, -3.13), 0.0, Vector2(1.5, 0.55), "res://assets/art/sign_dining_hall.jpg")
-	_add_frame("east_gallery", Vector3(22.0, 2.2, -3.68), 0.0, Vector2(1.6, 1.15), "res://assets/art/painting_founders.jpg")
-	_add_frame("east_gallery", Vector3(25.2, 2.2, -3.68), 0.0, Vector2(1.6, 1.15), "res://assets/art/painting_catedral_cracked.jpg")
-	_add_frame("east_gallery", Vector3(18.5, 2.7, -3.68), 0.0, Vector2(1.6, 0.55), "res://assets/art/sign_admin_office.jpg")
+	# Signs & framed paintings at exact world.ts coordinates
+	_add_frame("lobby", Vector3(0.0, 3.05, -5.85), 0.0, Vector2(2.4, 0.72), "res://assets/art/sign_hotel_lobby.jpg", 0.0, false)
+	_add_frame("lobby", Vector3(-3.75, 2.32, -5.84), 0.0, Vector2(1.40, 0.92), "res://assets/art/painting_tronador.jpg", -0.11, true)
+	_add_frame("lobby", Vector3(6.84, 2.25, -2.2), -PI * 0.5, Vector2(1.40, 0.92), "res://assets/art/painting_tronador.jpg", 0.14, true)
+	_add_frame("west_corridor", Vector3(-23.6, 2.15, -3.05), 0.0, Vector2(1.36, 0.90), "res://assets/art/painting_catedral_cracked.jpg", 0.09, true)
+	_add_frame("west_corridor", Vector3(-26.2, 2.86, -3.06), 0.0, Vector2(1.28, 0.72), "res://assets/art/sign_dining_hall.jpg", 0.0, false)
+	_add_frame("east_gallery", Vector3(22.1, 2.25, -3.45), 0.0, Vector2(1.42, 0.96), "res://assets/art/painting_founders.jpg", 0.0, true)
+	_add_frame("east_gallery", Vector3(26.2, 2.86, -3.46), 0.0, Vector2(1.28, 0.72), "res://assets/art/sign_admin_office.jpg", 0.0, false)
+
+	# Lobby wooden room-key pigeonhole cubby board behind Reception Desk (0, 2.15, -5.83)
+	var lobby: Node3D = room_groups.get("lobby", self)
+	var kb := Node3D.new()
+	kb.name = "KeyCubbyBoard"
+	kb.position = Vector3(0.0, 2.15, -5.83)
+	_add_visual_box(kb, "Back", Vector3.ZERO, Vector3(1.72, 0.92, 0.07), _trim_mat)
+	for r in range(3):
+		_add_visual_box(kb, "Shelf_%d" % r, Vector3(0.0, -0.32 + float(r) * 0.30, 0.04), Vector3(1.68, 0.028, 0.12), _trim_mat)
+	for col in range(5):
+		_add_visual_box(kb, "Div_%d" % col, Vector3(-0.66 + float(col) * 0.33, 0.0, 0.04), Vector3(0.024, 0.88, 0.11), _trim_mat)
+	lobby.add_child(kb)
 
 
-func _add_window(room_id: String, pos: Vector3, rot_y: float, sz: Vector2, tex_path: String) -> void:
+func _add_window(room_id: String, pos: Vector3, rot_y: float, sz: Vector2, tex_path: String, cast_beam: bool = true) -> void:
 	var parent: Node3D = room_groups.get(room_id, self)
-	var mesh := MeshInstance3D.new()
+	var g := Node3D.new()
+	g.position = pos
+	g.rotation.y = rot_y
+	parent.add_child(g)
+
+	# Blizzard shader pane
+	var pane := MeshInstance3D.new()
 	var quad := QuadMesh.new()
 	quad.size = sz
-	mesh.mesh = quad
-	mesh.position = pos
-	mesh.rotation.y = rot_y
+	pane.mesh = quad
+	pane.position.z = 0.03
 	var smat := ShaderMaterial.new()
 	smat.shader = WINDOW_SHADER
 	if ResourceLoader.exists(tex_path):
 		smat.set_shader_parameter("window_tex", load(tex_path))
-	mesh.material_override = smat
-	parent.add_child(mesh)
-	# Frame around window
-	_add_visual_box(parent, "WinFrame", pos + Vector3(0, 0, -0.04).rotated(Vector3.UP, rot_y), Vector3(sz.x + 0.18, sz.y + 0.18, 0.06), _trim_mat).rotation.y = rot_y
+	pane.material_override = smat
+	g.add_child(pane)
+
+	# Deep timber casing, sill, frost rime strip & cross mullions matching world.ts
+	var bar := 0.11
+	var depth := 0.14
+	_add_visual_box(g, "Top", Vector3(0, sz.y * 0.5 + bar * 0.5, 0.05), Vector3(sz.x + bar * 2.4, bar * 1.3, depth), _trim_mat)
+	_add_visual_box(g, "Sill", Vector3(0, -sz.y * 0.5 - bar * 0.4, 0.07), Vector3(sz.x + bar * 2.8, bar * 1.1, depth + 0.08), _trim_mat)
+	var frost_mat := StandardMaterial3D.new()
+	frost_mat.albedo_color = Color(0.84, 0.91, 0.98, 0.82)
+	frost_mat.roughness = 0.65
+	_add_visual_box(g, "Frost", Vector3(0, -sz.y * 0.5 + 0.02, 0.09), Vector3(sz.x + 0.04, 0.025, 0.09), frost_mat)
+	_add_visual_box(g, "SideL", Vector3(-sz.x * 0.5 - bar * 0.5, 0, 0.05), Vector3(bar, sz.y + bar, depth), _trim_mat)
+	_add_visual_box(g, "SideR", Vector3(sz.x * 0.5 + bar * 0.5, 0, 0.05), Vector3(bar, sz.y + bar, depth), _trim_mat)
+	_add_visual_box(g, "MulV", Vector3(0, 0, 0.055), Vector3(0.045, sz.y, 0.05), _trim_mat)
+	_add_visual_box(g, "MulH1", Vector3(0, sz.y * 0.16, 0.055), Vector3(sz.x, 0.045, 0.05), _trim_mat)
+	_add_visual_box(g, "MulH2", Vector3(0, -sz.y * 0.18, 0.055), Vector3(sz.x, 0.045, 0.05), _trim_mat)
+
+	# Translucent cyan-blue volumetric moonlight shaft slanting into the room
+	if cast_beam:
+		var shaft_len := 3.2
+		var shaft := MeshInstance3D.new()
+		var s_quad := QuadMesh.new()
+		s_quad.size = Vector2(sz.x * 0.92, shaft_len)
+		shaft.mesh = s_quad
+		shaft.position = Vector3(0, -sz.y * 0.35, shaft_len * 0.38)
+		shaft.rotation.x = -PI * 0.34
+		var shaft_mat := StandardMaterial3D.new()
+		shaft_mat.albedo_color = Color(0.55, 0.72, 0.95, 0.08)
+		shaft_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		shaft_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		shaft_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		shaft_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		shaft.material_override = shaft_mat
+		g.add_child(shaft)
 
 
-func _add_frame(room_id: String, pos: Vector3, rot_y: float, sz: Vector2, tex_path: String) -> void:
+func _add_frame(room_id: String, pos: Vector3, rot_y: float, sz: Vector2, tex_path: String, tilt_z: float = 0.0, gold_border: bool = false) -> void:
 	var parent: Node3D = room_groups.get(room_id, self)
+	var g := Node3D.new()
+	g.position = pos
+	g.rotation.y = rot_y
+	g.rotation.z = tilt_z
+	parent.add_child(g)
+	if gold_border:
+		_add_visual_box(g, "FrameOuter", Vector3.ZERO, Vector3(sz.x + 0.24, sz.y + 0.24, 0.06), _trim_mat)
+		var brass := StandardMaterial3D.new()
+		brass.albedo_color = Color(0.76, 0.58, 0.26)
+		brass.metallic = 0.85
+		brass.roughness = 0.35
+		_add_visual_box(g, "FrameInner", Vector3(0, 0, 0.004), Vector3(sz.x + 0.08, sz.y + 0.08, 0.062), brass)
 	var mesh := MeshInstance3D.new()
 	var quad := QuadMesh.new()
 	quad.size = sz
 	mesh.mesh = quad
-	mesh.position = pos
-	mesh.rotation.y = rot_y
+	mesh.position.z = 0.04
 	var mat := StandardMaterial3D.new()
 	if ResourceLoader.exists(tex_path):
 		mat.albedo_texture = load(tex_path)
-	mat.roughness = 0.6
+	mat.roughness = 0.56
 	mesh.material_override = mat
-	parent.add_child(mesh)
+	g.add_child(mesh)
 
 
 func set_pickup_collected(pid: String, collected: bool) -> void:
