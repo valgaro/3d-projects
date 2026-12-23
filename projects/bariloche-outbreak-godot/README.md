@@ -28,12 +28,16 @@ Parallel Godot 4.3+ port of [`projects/bariloche-outbreak/`](../bariloche-outbre
 
 ## Controls
 
-- `WASD` / Arrows: Move (`Shift` Run, `Q` Quick-Turn / Break Free)
-- `Space` / `F` / Left-Click: Fire pistol (Right-Click: Aim)
+- `W`/`S` or `Up`/`Down`: Walk forward / backward (`Shift` Sprint)
+- `A`/`D` or `Left`/`Right`: Turn left / right (classic tank controls)
+- `F` or `S`/`Down` + `Shift` tap: 180° Quick-Turn
+- `J` or Right-Click (hold): Aim (feet planted, gentle auto-aim lock)
+- `Space` or Left-Click: Fire pistol (or Break Free when grabbed)
+- `Q`: Shove zombie (or Break Free when grabbed)
 - `R`: Reload
-- `E`: Interact (pickups, doors, notes, boil kettle at lit fireplace)
+- `E`: Interact (pickups, doors, notes, boil kettle at lit fireplace, Break Free when grabbed)
 - `Tab` / `I`: Attaché Case (Use / Combine / Discard)
-- `Esc`: Pause / Close menu
+- `Esc` / `P`: Pause / Close menu
 
 ## Status
 

@@ -1,7 +1,9 @@
 class_name AudioManager
 extends Node
-## Manages looping AM-filtered radio song (restarts cleanly on New Game, no synth fallback),
+## Manages looping radio song (restarts cleanly on New Game, no synth fallback),
 ## forest wind ambience, and all WAV sound effects.
+## Uses the AMRadio bus (bandpass + overdrive) on desktop, and routes directly
+## to Master on single-threaded Web exports to avoid Web AudioWorklet silence.
 
 const RADIO_TRACK_PATH := "res://assets/audio/Un_nombre_sin_llamar.mp3"
 const AMBIENCE_PATH := "res://assets/audio/ambience_forest.mp3"
@@ -12,14 +14,17 @@ var sfx_pool: Array[AudioStreamPlayer] = []
 var sfx_cache: Dictionary = {}
 var is_muted := false
 var _bus_idx := -1
+var _is_web := false
 
 
 func _ready() -> void:
-	_setup_radio_bus()
+	_is_web = OS.has_feature("web")
+	if not _is_web:
+		_setup_radio_bus()
 
 	music_player = AudioStreamPlayer.new()
-	music_player.bus = "AMRadio" if _bus_idx >= 0 else "Master"
-	music_player.volume_db = -10.0
+	music_player.bus = "AMRadio" if (not _is_web and _bus_idx >= 0) else "Master"
+	music_player.volume_db = -5.0
 	if ResourceLoader.exists(RADIO_TRACK_PATH):
 		var stream := load(RADIO_TRACK_PATH)
 		if stream is AudioStreamMP3:
@@ -28,7 +33,8 @@ func _ready() -> void:
 	add_child(music_player)
 
 	ambience_player = AudioStreamPlayer.new()
-	ambience_player.volume_db = -18.0
+	ambience_player.bus = "Master"
+	ambience_player.volume_db = -14.0
 	if ResourceLoader.exists(AMBIENCE_PATH):
 		var amb := load(AMBIENCE_PATH)
 		if amb is AudioStreamMP3:
@@ -38,7 +44,8 @@ func _ready() -> void:
 
 	for i in range(6):
 		var p := AudioStreamPlayer.new()
-		p.volume_db = -4.0
+		p.bus = "Master"
+		p.volume_db = 0.0
 		add_child(p)
 		sfx_pool.append(p)
 
@@ -80,7 +87,17 @@ func _preload_sfx() -> void:
 			sfx_cache[n] = load(path)
 
 
+func unlock_web_audio() -> void:
+	if _is_web:
+		# Ensure Master bus is unmuted and browser AudioContext is resumed on user gesture
+		var master_idx := AudioServer.get_bus_index("Master")
+		if master_idx >= 0 and not is_muted:
+			AudioServer.set_bus_mute(master_idx, false)
+		AudioServer.playback_speed_scale = 1.0
+
+
 func start_or_restart_music() -> void:
+	unlock_web_audio()
 	if music_player != null and music_player.stream != null:
 		music_player.stop()
 		music_player.play(0.0)
@@ -100,17 +117,18 @@ func set_muted(muted: bool) -> void:
 		AudioServer.set_bus_mute(master_idx, is_muted)
 
 
-func play_sfx(name: String, vol_db: float = -4.0) -> void:
-	if is_muted or not sfx_cache.has(name):
+func play_sfx(sfx_name: String, vol_db: float = 0.0) -> void:
+	if is_muted or not sfx_cache.has(sfx_name):
 		return
+	unlock_web_audio()
 	for p in sfx_pool:
 		if not p.playing:
-			p.stream = sfx_cache[name]
+			p.stream = sfx_cache[sfx_name]
 			p.volume_db = vol_db
 			p.play()
 			return
 	if not sfx_pool.is_empty():
-		sfx_pool[0].stream = sfx_cache[name]
+		sfx_pool[0].stream = sfx_cache[sfx_name]
 		sfx_pool[0].volume_db = vol_db
 		sfx_pool[0].play()
 
@@ -118,4 +136,4 @@ func play_sfx(name: String, vol_db: float = -4.0) -> void:
 func play_footstep(surface: String) -> void:
 	var idx := randi_range(1, 4)
 	var key := "footstep_%s_%d" % ["carpet" if surface == "carpet" else "hard", idx]
-	play_sfx(key, -12.0)
+	play_sfx(key, -10.0)

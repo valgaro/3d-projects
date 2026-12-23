@@ -2,15 +2,22 @@ class_name PlayerController
 extends CharacterBody3D
 ## Argentine Gendarme Nacional player controller using the original web game's
 ## Quaternius 65-bone avatar.glb + player_anims.glb mocap animations.
-## Includes flashlight, pistol aiming/shooting/muzzle flash, cold breath particles,
-## grab escape, hit reaction, and clamped final death pose.
+## Matches the web game's classic Resident-Evil tank controls exactly:
+##   W/Up = forward, S/Down = back, A/Left = turn left, D/Right = turn right,
+##   Shift = sprint, F or (S/Down + Shift) = 180° Quick-Turn,
+##   J or Right-Click = Aim (feet planted, tight turn), Space/Left-Click = Fire,
+##   Q = Shove, E = Interact, R = Reload.
 
 const AVATAR_SCENE := preload("res://assets/models/avatar.glb")
 const ANIMS_SCENE := preload("res://assets/models/player_anims.glb")
 
-const WALK_SPEED := 3.1
-const RUN_SPEED := 5.1
-const TURN_SPEED := 10.5
+const WALK_SPEED := 2.85
+const RUN_SPEED := 4.25
+const BACK_SPEED := 1.75
+const TURN_SPEED := 2.75
+const AIM_TURN_SPEED := 2.05
+const QUICK_TURN_DURATION := 0.26
+const QUICK_TURN_COOLDOWN := 0.52
 const GRAVITY := 18.0
 
 var model_root: Node3D = null
@@ -25,18 +32,25 @@ var is_dead := false
 var is_aiming := false
 var is_grabbed := false
 var is_running := false
-var quick_turn_remaining := 0.0
+
+var quick_turn_active := false
+var _quick_turn_elapsed := 0.0
+var _quick_turn_start_yaw := 0.0
+var _quick_turn_cooldown := 0.0
+
+var _smooth_turn_vel := 0.0
+var _smooth_fwd_vel := 0.0
 var _muzzle_timer := 0.0
 var _hurt_timer := 0.0
 var _shoot_timer := 0.0
 var _reload_timer := 0.0
+var _shove_timer := 0.0
 var _footstep_timer := 0.0
 
 signal footstep_triggered()
 
 
 func _ready() -> void:
-	# Capsule collider
 	var cs := CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
 	cap.radius = 0.34
@@ -45,18 +59,15 @@ func _ready() -> void:
 	cs.position.y = 0.86
 	add_child(cs)
 
-	# Original Quaternius 65-bone character from the web game
 	model_root = AVATAR_SCENE.instantiate() as Node3D
 	if model_root != null:
 		model_root.name = "GendarmeModel"
-		# Face -Z (Godot forward)
 		model_root.rotation.y = PI
 		add_child(model_root)
 		_style_as_gendarme(model_root)
 		_attach_player_animations(model_root)
 		_play_anim("Idle", 0.0, true)
 
-	# Tactical flashlight beam pointing forward (-Z in Godot)
 	flashlight_spot = SpotLight3D.new()
 	flashlight_spot.position = Vector3(0.18, 1.38, -0.25)
 	flashlight_spot.light_color = Color(0.95, 0.96, 1.0)
@@ -67,7 +78,6 @@ func _ready() -> void:
 	flashlight_spot.shadow_enabled = true
 	add_child(flashlight_spot)
 
-	# Pistol muzzle flash light
 	muzzle_light = OmniLight3D.new()
 	muzzle_light.position = Vector3(0.22, 1.32, -0.65)
 	muzzle_light.light_color = Color(1.0, 0.78, 0.35)
@@ -89,7 +99,6 @@ func _style_as_gendarme(root_node: Node) -> void:
 				mat.roughness = 0.78
 				mi.material_override = mat
 			elif n == "Male_Peasant_Body" or n == "Male_Peasant_Arms":
-				# Gendarmería Nacional olive field jacket
 				mat.albedo_color = Color(0.24, 0.29, 0.20)
 				mat.roughness = 0.85
 				var jtex := "res://assets/models/gendarme_gendarme_jacket_albedo.webp"
@@ -129,12 +138,10 @@ func _attach_player_animations(root_node: Node) -> void:
 		anim_inst.free()
 		return
 
-	# Add a dedicated AnimationPlayer on the avatar root sharing the same skeleton hierarchy
 	anim_player = AnimationPlayer.new()
 	anim_player.name = "PlayerAnimPlayer"
 	root_node.add_child(anim_player)
 
-	# Find avatar Skeleton3D so we can remap Node3D hierarchy tracks to Skeleton3D:bone_name
 	var skel := root_node.get_node_or_null("Armature/Skeleton3D") as Skeleton3D
 	var lib := AnimationLibrary.new()
 	for anim_name in src_ap.get_animation_list():
@@ -215,11 +222,16 @@ func reset_state(spawn_pos: Vector3, yaw: float) -> void:
 	is_aiming = false
 	is_grabbed = false
 	is_running = false
-	quick_turn_remaining = 0.0
+	quick_turn_active = false
+	_quick_turn_elapsed = 0.0
+	_quick_turn_cooldown = 0.0
+	_smooth_turn_vel = 0.0
+	_smooth_fwd_vel = 0.0
 	_death_pose_locked = false
 	_shoot_timer = 0.0
 	_hurt_timer = 0.0
 	_reload_timer = 0.0
+	_shove_timer = 0.0
 	_current_anim = ""
 	if model_root != null:
 		model_root.rotation = Vector3(0, PI, 0)
@@ -230,9 +242,13 @@ func reset_state(spawn_pos: Vector3, yaw: float) -> void:
 
 
 func trigger_quick_turn() -> void:
-	if is_dead or quick_turn_remaining > 0.0:
+	if is_dead or is_grabbed or quick_turn_active or _quick_turn_cooldown > 0.0 or _reload_timer > 0.0:
 		return
-	quick_turn_remaining = PI
+	is_aiming = false
+	quick_turn_active = true
+	_quick_turn_elapsed = 0.0
+	_quick_turn_start_yaw = rotation.y
+	_quick_turn_cooldown = QUICK_TURN_COOLDOWN
 
 
 func trigger_muzzle_flash() -> void:
@@ -248,6 +264,11 @@ func trigger_reload() -> void:
 	_play_anim("Pistol_Reload", 0.14, false)
 
 
+func trigger_shove() -> void:
+	_shove_timer = 0.42
+	_play_anim("Punch_Cross", 0.08, false)
+
+
 func trigger_hurt() -> void:
 	_hurt_timer = 0.35
 	_play_anim("Hit_Chest", 0.08, false)
@@ -259,6 +280,7 @@ func trigger_death() -> void:
 	is_dead = true
 	is_aiming = false
 	is_grabbed = false
+	quick_turn_active = false
 	velocity = Vector3.ZERO
 	if breath_particles != null:
 		breath_particles.emitting = false
@@ -270,7 +292,10 @@ func trigger_death() -> void:
 		_current_anim = "Death01"
 
 
-func update_movement(delta: float, move_input: Vector2, cam_basis: Basis, run_held: bool, aiming: bool) -> void:
+func update_tank_movement(delta: float, turn_input: float, fwd_input: float, run_held: bool, aiming: bool, auto_aim_target_pos: Variant = null) -> void:
+	## Classic RE tank controls matching projects/bariloche-outbreak/src/game.ts:
+	##   turn_input: -1 = left (A/Left), +1 = right (D/Right)
+	##   fwd_input:  +1 = forward (W/Up), -1 = backward (S/Down)
 	if _muzzle_timer > 0.0:
 		_muzzle_timer -= delta
 		if _muzzle_timer <= 0.0 and muzzle_light != null:
@@ -281,19 +306,16 @@ func update_movement(delta: float, move_input: Vector2, cam_basis: Basis, run_he
 		_shoot_timer -= delta
 	if _reload_timer > 0.0:
 		_reload_timer -= delta
+	if _shove_timer > 0.0:
+		_shove_timer -= delta
+	if _quick_turn_cooldown > 0.0:
+		_quick_turn_cooldown -= delta
 
 	if is_dead:
 		if anim_player != null and not _death_pose_locked and not anim_player.is_playing():
 			_death_pose_locked = true
 			anim_player.pause()
 		return
-
-	is_aiming = aiming
-
-	if quick_turn_remaining > 0.0:
-		var step: float = minf(quick_turn_remaining, delta * 9.5)
-		rotation.y += step
-		quick_turn_remaining -= step
 
 	if is_grabbed:
 		velocity.x = 0.0
@@ -304,38 +326,62 @@ func update_movement(delta: float, move_input: Vector2, cam_basis: Basis, run_he
 			_play_anim("Hit_Chest", 0.14, true)
 		return
 
-	# Camera-relative horizontal movement
-	var fwd := Vector3(cam_basis.z.x, 0.0, cam_basis.z.z)
-	if fwd.length_squared() < 0.0001:
-		fwd = Vector3(0, 0, 1)
-	fwd = fwd.normalized()
-	var right := Vector3(cam_basis.x.x, 0.0, cam_basis.x.z).normalized()
-	var move_dir := right * move_input.x + fwd * move_input.y
-	if move_dir.length_squared() > 1.0:
-		move_dir = move_dir.normalized()
+	if quick_turn_active:
+		is_aiming = false
+		_quick_turn_elapsed += delta
+		var u: float = minf(1.0, _quick_turn_elapsed / QUICK_TURN_DURATION)
+		var eased: float = 4.0 * u * u * u if u < 0.5 else 1.0 - pow(-2.0 * u + 2.0, 3.0) / 2.0
+		rotation.y = _quick_turn_start_yaw + PI * eased
+		if u >= 1.0:
+			quick_turn_active = false
+			rotation.y = wrapf(rotation.y, -PI, PI)
+			_smooth_turn_vel = 0.0
+		_smooth_fwd_vel *= maxf(0.0, 1.0 - delta * 16.0)
+	else:
+		is_aiming = aiming
+		var max_turn := AIM_TURN_SPEED if is_aiming else TURN_SPEED
+		var target_turn_vel := -turn_input * max_turn
+		_smooth_turn_vel += (target_turn_vel - _smooth_turn_vel) * minf(1.0, delta * 18.0)
+		rotation.y += _smooth_turn_vel * delta
 
-	is_running = run_held and not is_aiming and move_dir.length_squared() > 0.05
-	var spd := (RUN_SPEED if is_running else WALK_SPEED) if not is_aiming else WALK_SPEED * 0.35
+		# Gentle survival-horror auto-aim lock while holding Aim without manual turning
+		if is_aiming and absf(turn_input) < 0.08 and auto_aim_target_pos is Vector3:
+			var tpos: Vector3 = auto_aim_target_pos
+			var target_yaw := atan2(-(tpos.x - global_position.x), -(tpos.z - global_position.z))
+			rotation.y = lerp_angle(rotation.y, target_yaw, minf(1.0, delta * 8.5))
 
-	velocity.x = move_dir.x * spd
-	velocity.z = move_dir.z * spd
+		if not is_aiming and _reload_timer <= 0.0 and _shove_timer <= 0.0:
+			var target_spd := 0.0
+			if absf(fwd_input) > 0.05:
+				if fwd_input > 0.0:
+					target_spd = fwd_input * (RUN_SPEED if run_held else WALK_SPEED)
+				else:
+					target_spd = fwd_input * BACK_SPEED
+			var accel := 16.0 if absf(target_spd) > absf(_smooth_fwd_vel) else 20.0
+			_smooth_fwd_vel += (target_spd - _smooth_fwd_vel) * minf(1.0, delta * accel)
+			if absf(_smooth_fwd_vel) < 0.03 and target_spd == 0.0:
+				_smooth_fwd_vel = 0.0
+		else:
+			_smooth_fwd_vel *= maxf(0.0, 1.0 - delta * 18.0)
+
+	var fwd_dir := get_forward()
+	velocity.x = fwd_dir.x * _smooth_fwd_vel
+	velocity.z = fwd_dir.z * _smooth_fwd_vel
 	velocity.y = -GRAVITY * delta if not is_on_floor() else 0.0
 
-	var moving := move_dir.length_squared() > 0.05
+	is_running = run_held and not is_aiming and _smooth_fwd_vel > WALK_SPEED * 1.05
+	var moving := absf(_smooth_fwd_vel) > 0.12
 	if moving:
-		var target_yaw := atan2(-move_dir.x, -move_dir.z)
-		rotation.y = lerp_angle(rotation.y, target_yaw, minf(1.0, delta * TURN_SPEED))
 		_footstep_timer -= delta
 		if _footstep_timer <= 0.0:
-			_footstep_timer = 0.31 if is_running else 0.48
+			_footstep_timer = 0.31 if is_running else (0.56 if _smooth_fwd_vel < 0.0 else 0.48)
 			footstep_triggered.emit()
 	else:
 		_footstep_timer = 0.12
 
 	move_and_slide()
 
-	# Drive real mocap state machine (only when no one-shot action is playing)
-	if _shoot_timer <= 0.0 and _hurt_timer <= 0.0 and _reload_timer <= 0.0:
+	if _shoot_timer <= 0.0 and _hurt_timer <= 0.0 and _reload_timer <= 0.0 and _shove_timer <= 0.0:
 		if is_aiming:
 			_play_anim("Pistol_Aim_Neutral", 0.15, true)
 		elif moving:

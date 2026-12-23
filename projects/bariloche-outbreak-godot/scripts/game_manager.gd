@@ -166,36 +166,50 @@ func _set_screen(s: String) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
+		audio.unlock_web_audio()
 		var kc: int = event.keycode
+		if screen == "note" and (kc == KEY_E or kc == KEY_ESCAPE or kc == KEY_SPACE or kc == KEY_ENTER):
+			_set_screen("playing")
+			return
 		if kc == KEY_TAB or kc == KEY_I:
 			_toggle_inventory()
-		elif kc == KEY_ESCAPE:
+		elif kc == KEY_ESCAPE or kc == KEY_P:
 			if screen == "inventory" or screen == "note":
 				_set_screen("playing")
 			else:
 				_toggle_pause()
-		elif screen == "note" and kc == KEY_E:
-			_set_screen("playing")
 		elif screen == "playing":
-			if kc == KEY_E:
-				_interact()
-			elif kc == KEY_R:
-				_reload()
+			var holding_back := Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN)
+			var holding_fwd := Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP)
+			var holding_shift := Input.is_key_pressed(KEY_SHIFT)
+			if kc == KEY_F:
+				player.trigger_quick_turn()
+			elif (kc == KEY_SHIFT and holding_back and not holding_fwd) or ((kc == KEY_S or kc == KEY_DOWN) and holding_shift and not holding_fwd):
+				player.trigger_quick_turn()
+			elif kc == KEY_E:
+				if player.is_grabbed:
+					_escape_grab()
+				else:
+					_interact()
 			elif kc == KEY_Q:
 				if player.is_grabbed:
 					_escape_grab()
 				else:
-					player.trigger_quick_turn()
+					_try_shove()
 			elif kc == KEY_SPACE:
 				if player.is_grabbed:
 					_escape_grab()
 				else:
 					_fire_pistol()
-			elif kc == KEY_F:
-				_fire_pistol()
+			elif kc == KEY_R:
+				_reload()
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		audio.unlock_web_audio()
 		if screen == "playing":
-			_fire_pistol()
+			if player.is_grabbed:
+				_escape_grab()
+			else:
+				_fire_pistol()
 
 
 func _physics_process(delta: float) -> void:
@@ -204,22 +218,29 @@ func _physics_process(delta: float) -> void:
 
 	if screen != "playing":
 		if screen == "gameover":
-			player.update_movement(delta, Vector2.ZERO, cam_director.get_active_basis(), false, false)
+			player.update_tank_movement(delta, 0.0, 0.0, false, false, null)
 		return
 
-	var move := Vector2.ZERO
+	var turn_input := 0.0
 	if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
-		move.x -= 1.0
+		turn_input -= 1.0
 	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
-		move.x += 1.0
+		turn_input += 1.0
+	var fwd_input := 0.0
 	if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):
-		move.y -= 1.0
+		fwd_input += 1.0
 	if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
-		move.y += 1.0
+		fwd_input -= 1.0
 	var run_held := Input.is_key_pressed(KEY_SHIFT)
-	var aiming := Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
+	var aiming := Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) or Input.is_key_pressed(KEY_J)
 
-	player.update_movement(delta, move, cam_director.get_active_basis(), run_held, aiming)
+	var lock_pos: Variant = null
+	if aiming and absf(turn_input) < 0.08:
+		var z_lock := _find_zombie_in_cone(11.5, 0.72)
+		if z_lock != null:
+			lock_pos = z_lock.global_position
+
+	player.update_tank_movement(delta, turn_input, fwd_input, run_held, aiming, lock_pos)
 	cam_director.update_for_player(current_room, player.global_position)
 
 	for z in zombies:
@@ -231,6 +252,34 @@ func _physics_process(delta: float) -> void:
 	var room_title := str(room_titles.get(current_room, current_room))
 	var prompt_str := str(_active_interact_target.get("prompt", ""))
 	ui.update_hud(room_title, hp, mag_ammo, inv.total_qty("ammo_9mm"), prompt_str, player.is_grabbed)
+
+
+func _find_zombie_in_cone(max_dist: float, min_dot: float) -> ZombieController:
+	var origin := player.global_position + Vector3(0, 1.1, 0)
+	var fwd := player.get_forward()
+	var best_z: ZombieController = null
+	var best_dist := max_dist
+	for z in zombies:
+		if not is_instance_valid(z) or z.state == ZombieController.State.DEAD or z.room_id != current_room:
+			continue
+		var to_z := (z.global_position + Vector3(0, 1.1, 0)) - origin
+		var d := to_z.length()
+		if d > best_dist:
+			continue
+		if fwd.dot(to_z.normalized()) >= min_dot:
+			best_dist = d
+			best_z = z
+	return best_z
+
+
+func _try_shove() -> void:
+	if player.is_dead or player.is_grabbed:
+		return
+	player.trigger_shove()
+	audio.play_sfx("shove")
+	var z := _find_zombie_in_cone(2.4, 0.55)
+	if z != null:
+		z.push_back(player.get_forward(), 3.6)
 
 
 func _find_nearest_interactable() -> Dictionary:
