@@ -13,6 +13,91 @@ export interface ZombieAnimInput {
   grabBitePhase?: number;
   /** 0..1 intensity of active pushback/shove knockback sliding across the floor. */
   knockbackAmt?: number;
+  /** True only when the hit should knock the zombie flat to the ground (critical hits / dagger counters). */
+  critKnockdown?: boolean;
+}
+
+interface BonePoseEntry {
+  bone: THREE.Object3D;
+  pos?: THREE.Vector3;
+  quat: THREE.Quaternion;
+}
+
+type BonePoseSnapshot = BonePoseEntry[];
+
+let _sharedBloodPoolTex: THREE.CanvasTexture | null = null;
+function getSharedBloodPoolTexture(): THREE.CanvasTexture {
+  if (_sharedBloodPoolTex) return _sharedBloodPoolTex;
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const cx = size * 0.5;
+  const cy = size * 0.5;
+  const rng = makeSeededRandom(9137);
+
+  ctx.clearRect(0, 0, size, size);
+
+  // Outer irregular crimson seepage
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.beginPath();
+  const lobes = 24;
+  for (let i = 0; i <= lobes; i++) {
+    const a = (i / lobes) * Math.PI * 2;
+    const wobble =
+      0.72 +
+      Math.sin(a * 3 + 0.5) * 0.11 +
+      Math.cos(a * 5 - 1.2) * 0.08 +
+      (rng() - 0.5) * 0.10;
+    const r = size * 0.42 * wobble;
+    const px = Math.cos(a) * r;
+    const py = Math.sin(a) * r;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  const outerGrad = ctx.createRadialGradient(0, 0, size * 0.04, 0, 0, size * 0.46);
+  outerGrad.addColorStop(0.0, 'rgba(54, 4, 6, 0.96)');
+  outerGrad.addColorStop(0.45, 'rgba(98, 10, 14, 0.92)');
+  outerGrad.addColorStop(0.78, 'rgba(116, 14, 18, 0.72)');
+  outerGrad.addColorStop(1.0, 'rgba(72, 6, 8, 0.0)');
+  ctx.fillStyle = outerGrad;
+  ctx.fill();
+  ctx.restore();
+
+  // Secondary organic splatters around the main pool
+  for (let i = 0; i < 16; i++) {
+    const ang = rng() * Math.PI * 2;
+    const dist = size * (0.28 + rng() * 0.18);
+    const rx = size * (0.018 + rng() * 0.048);
+    const ry = rx * (0.65 + rng() * 0.65);
+    ctx.save();
+    ctx.translate(cx + Math.cos(ang) * dist, cy + Math.sin(ang) * dist);
+    ctx.rotate(rng() * Math.PI);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(${75 + Math.floor(rng() * 45)}, 8, 12, ${0.42 + rng() * 0.42})`;
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Dark clotted core
+  const coreGrad = ctx.createRadialGradient(cx - 8, cy + 5, 4, cx, cy, size * 0.24);
+  coreGrad.addColorStop(0.0, 'rgba(26, 2, 3, 0.95)');
+  coreGrad.addColorStop(0.65, 'rgba(62, 5, 8, 0.80)');
+  coreGrad.addColorStop(1.0, 'rgba(90, 8, 10, 0.0)');
+  ctx.fillStyle = coreGrad;
+  ctx.beginPath();
+  ctx.arc(cx, cy, size * 0.26, 0, Math.PI * 2);
+  ctx.fill();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  _sharedBloodPoolTex = tex;
+  return tex;
 }
 
 interface ZombiePbrSet {
@@ -844,8 +929,8 @@ function retargetUalClipToZombie(
   clip: THREE.AnimationClip,
   srcScene: THREE.Object3D,
   dstModel: THREE.Object3D,
-  opts: { isDeath?: boolean } = {}
-): THREE.AnimationClip | null {
+  opts: { isDeath?: boolean; isKnockdown?: boolean; isStandUp?: boolean } = {}
+): { clip: THREE.AnimationClip; finalPose: BonePoseSnapshot } | null {
   const srcClone = SkeletonUtils.clone(srcScene);
   srcClone.updateMatrixWorld(true);
   dstModel.updateMatrixWorld(true);
@@ -963,31 +1048,45 @@ function retargetUalClipToZombie(
 
   // Track min world Y during the clip so floor contact stays grounded
   const isDeath = Boolean(opts.isDeath);
+  const isKnockdown = Boolean(opts.isKnockdown);
+  const isStandUp = Boolean(opts.isStandUp);
+  const isGroundClip = isDeath || isKnockdown || isStandUp;
   let srcBaseY0 = srcPelvisRestWPos.y;
-  if (isDeath) {
+  if (isDeath || isKnockdown) {
     mixer.setTime(0);
+    srcClone.updateMatrixWorld(true);
+    if (srcPelvis) {
+      srcBaseY0 = srcPelvis.getWorldPosition(_zVecA).y;
+    }
+  } else if (isStandUp) {
+    // LayToIdle starts lying flat and ends standing upright: use end-of-clip Y as standing ref
+    mixer.setTime(duration);
     srcClone.updateMatrixWorld(true);
     if (srcPelvis) {
       srcBaseY0 = srcPelvis.getWorldPosition(_zVecA).y;
     }
   }
 
+  const finalPose: BonePoseSnapshot = [];
+
   for (let f = 0; f < numFrames; f++) {
     mixer.setTime(times[f]);
     srcClone.updateMatrixWorld(true);
 
+    let lastBodyLocalPos: THREE.Vector3 | null = null;
     // 1. Update Body (pelvis) vertical position first so child world positions are exact
     if (srcPelvis && dstBodyEntry && dstBodyEntry.bone.parent) {
       const sPos = srcPelvis.getWorldPosition(_zVecA);
-      const rawDy = (sPos.y - (isDeath ? srcBaseY0 : srcPelvisRestWPos.y)) * heightRatio;
-      // On Death01 clamp floor clearance at ~0.12m so the corpse lies squarely on top of the carpet
-      const minAllowedY = isDeath ? 0.12 : dstBodyRestWPos.y * 0.45;
+      const rawDy = (sPos.y - (isGroundClip ? srcBaseY0 : srcPelvisRestWPos.y)) * heightRatio;
+      // On Death01 / Hit_Knockback / LayToIdle clamp floor clearance at ~0.12m so the body rests on the floor
+      const minAllowedY = isGroundClip ? 0.12 : dstBodyRestWPos.y * 0.45;
       const targetWY = Math.max(minAllowedY, dstBodyRestWPos.y + rawDy);
       _zPosLocal.set(dstBodyRestWPos.x, targetWY, dstBodyRestWPos.z);
       dstBodyEntry.bone.parent.worldToLocal(_zPosLocal);
       dstBodyEntry.bone.position.copy(_zPosLocal);
       dstBodyEntry.bone.updateMatrixWorld(true);
       bodyPosVals.push(_zPosLocal.x, _zPosLocal.y, _zPosLocal.z);
+      lastBodyLocalPos = _zPosLocal.clone();
     }
 
     // 2. Apply world-space rotation deltas in topological parent-to-child order
@@ -1022,6 +1121,8 @@ function retargetUalClipToZombie(
 
     // 3. Snap detached IK foot bones (FootL / FootR) directly onto the animated shin ankles!
     dstModel.updateMatrixWorld(true);
+    let lastFootLLocalPos: THREE.Vector3 | null = null;
+    let lastFootRLocalPos: THREE.Vector3 | null = null;
     if (footL && footL.parent) {
       if (shinEndL) {
         shinEndL.getWorldPosition(_zPosAnkle);
@@ -1034,6 +1135,7 @@ function retargetUalClipToZombie(
       if (_zPosAnkle.y < 0.04) _zPosAnkle.y = 0.04;
       footL.parent.worldToLocal(_zPosAnkle);
       footLPosVals.push(_zPosAnkle.x, _zPosAnkle.y, _zPosAnkle.z);
+      lastFootLLocalPos = _zPosAnkle.clone();
     }
     if (footR && footR.parent) {
       if (shinEndR) {
@@ -1047,6 +1149,36 @@ function retargetUalClipToZombie(
       if (_zPosAnkle.y < 0.04) _zPosAnkle.y = 0.04;
       footR.parent.worldToLocal(_zPosAnkle);
       footRPosVals.push(_zPosAnkle.x, _zPosAnkle.y, _zPosAnkle.z);
+      lastFootRLocalPos = _zPosAnkle.clone();
+    }
+
+    // Capture exact final-frame pose snapshot so Death01 & Hit_Knockback never pop back to standing!
+    if (f === numFrames - 1) {
+      for (const sName of boneOrder) {
+        const dBone = dstBones.get(sName)!.bone;
+        const entry: BonePoseEntry = {
+          bone: dBone,
+          quat: dBone.quaternion.clone(),
+        };
+        if (sName === 'pelvis' && lastBodyLocalPos) {
+          entry.pos = lastBodyLocalPos;
+        }
+        finalPose.push(entry);
+      }
+      if (footL && lastFootLLocalPos) {
+        finalPose.push({
+          bone: footL,
+          pos: lastFootLLocalPos,
+          quat: footL.quaternion.clone(),
+        });
+      }
+      if (footR && lastFootRLocalPos) {
+        finalPose.push({
+          bone: footR,
+          pos: lastFootRLocalPos,
+          quat: footR.quaternion.clone(),
+        });
+      }
     }
   }
 
@@ -1083,7 +1215,10 @@ function retargetUalClipToZombie(
     );
   }
 
-  return new THREE.AnimationClip(`retargeted_${clip.name}`, duration, tracks);
+  return {
+    clip: new THREE.AnimationClip(`retargeted_${clip.name}`, duration, tracks),
+    finalPose,
+  };
 }
 
 /**
@@ -1134,6 +1269,23 @@ export class ZombieSkeletalRig {
   private deathDuration = 2.0;
   private deathFrozen = false;
   private hasMocap = false;
+
+  // Bulletproof final-frame pose snapshots so lying-flat corpses & knockdowns never pop upright
+  private deathFinalPose: BonePoseSnapshot | null = null;
+  private knockdownFinalPose: BonePoseSnapshot | null = null;
+
+  // 3-tier critical knockdown -> extended floor hold -> LayToIdle stand-up sequence
+  private knockdownPhase: 'none' | 'knockdown' | 'down_hold' | 'standup' = 'none';
+  private knockdownPhaseTimer = 0;
+  private knockdownDuration = 0.83;
+  private downHoldDuration = 1.75;
+  private standupDuration = 1.53;
+
+  // Wet crimson blood stain decal expanding beneath fully dead zombies
+  private readonly bloodPoolMesh: THREE.Mesh;
+  private readonly bloodPoolMat: THREE.MeshStandardMaterial;
+  private bloodPoolTimer = 0;
+  private bloodPoolActive = false;
 
   constructor(
     variant: 'staff' | 'guest',
@@ -1282,6 +1434,29 @@ export class ZombieSkeletalRig {
     shadowDecal.position.y = 0.02;
     this.root.add(shadowDecal);
 
+    // Expanding wet crimson blood stain decal (shown only once fully dead)
+    const bloodGeo = new THREE.PlaneGeometry(1.55, 1.55);
+    bloodGeo.rotateX(-Math.PI / 2);
+    this.bloodPoolMat = new THREE.MeshStandardMaterial({
+      map: getSharedBloodPoolTexture(),
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+      roughness: 0.22,
+      metalness: 0.08,
+      emissive: new THREE.Color('#280204'),
+      emissiveIntensity: 0.14,
+    });
+    this.bloodPoolMesh = new THREE.Mesh(bloodGeo, this.bloodPoolMat);
+    this.bloodPoolMesh.position.set(0, 0.024, 0.18);
+    this.bloodPoolMesh.rotation.y = Math.random() * Math.PI * 2;
+    this.bloodPoolMesh.scale.setScalar(0.08);
+    this.bloodPoolMesh.visible = false;
+    this.root.add(this.bloodPoolMesh);
+
     // Find key bones (GLTFLoader sanitizes dots: UpperArm.L -> UpperArmL)
     const findBone = (...names: string[]): THREE.Object3D | null => {
       for (const n of names) {
@@ -1339,6 +1514,7 @@ export class ZombieSkeletalRig {
         ['walk', 'Zombie_Walk_Fwd_Loop', true],
         ['attack', 'Zombie_Scratch', true],
         ['knockback', 'Hit_Knockback', false],
+        ['standup', 'LayToIdle', false],
         ['hit', 'Hit_Chest', false],
         ['hit2', 'Hit_Head', false],
         ['death', 'Death01', false],
@@ -1350,9 +1526,11 @@ export class ZombieSkeletalRig {
         if (!srcClip) continue;
         const retargeted = retargetUalClipToZombie(srcClip, retargetSource.scene, model, {
           isDeath: key === 'death',
+          isKnockdown: key === 'knockback',
+          isStandUp: key === 'standup',
         });
         if (!retargeted) continue;
-        const action = this.mixer.clipAction(retargeted);
+        const action = this.mixer.clipAction(retargeted.clip);
         if (loop) {
           action.setLoop(THREE.LoopRepeat, Infinity);
         } else {
@@ -1360,7 +1538,13 @@ export class ZombieSkeletalRig {
           action.clampWhenFinished = key === 'death';
         }
         if (key === 'death') {
-          this.deathDuration = retargeted.duration;
+          this.deathDuration = Math.max(0.2, retargeted.clip.duration);
+          this.deathFinalPose = retargeted.finalPose;
+        } else if (key === 'knockback') {
+          this.knockdownDuration = Math.max(0.2, retargeted.clip.duration);
+          this.knockdownFinalPose = retargeted.finalPose;
+        } else if (key === 'standup') {
+          this.standupDuration = Math.max(0.2, retargeted.clip.duration);
         }
         this.actions.set(key, action);
         retargetedCount++;
@@ -1710,11 +1894,18 @@ export class ZombieSkeletalRig {
     this.deadPlayed = false;
     this.deathFrozen = false;
     this.staggerPlayed = false;
+    this.knockdownPhase = 'none';
+    this.knockdownPhaseTimer = 0;
     this.grabBlend = 0;
     this.reachBlend = 0;
     this.hitRecoil = 0;
     this.prevHitFlash = 0;
     this.deathTimer = 0;
+    this.bloodPoolTimer = 0;
+    this.bloodPoolActive = false;
+    this.bloodPoolMesh.visible = false;
+    this.bloodPoolMesh.scale.setScalar(0.08);
+    this.bloodPoolMat.opacity = 0;
     this.mixer.stopAllAction();
     this.activeClip = '';
     this.playClip('idle', 0.01);
@@ -1723,6 +1914,62 @@ export class ZombieSkeletalRig {
       mat.emissiveIntensity = 1.65;
     }
     this.mixer.update(0.016);
+  }
+
+  private applyPoseSnapshot(snap: BonePoseSnapshot | null): void {
+    if (!snap) return;
+    for (const entry of snap) {
+      if (entry.pos) {
+        entry.bone.position.copy(entry.pos);
+      }
+      entry.bone.quaternion.copy(entry.quat);
+    }
+    this.root.updateMatrixWorld(true);
+  }
+
+  /**
+   * Triggers a full critical-hit knockdown -> extended floor hold -> LayToIdle stand-up sequence.
+   * Regular body hits and shoves should NOT call this; they play in-place Hit_Chest/Hit_Head stagger.
+   */
+  triggerKnockdown(): void {
+    if (this.deadPlayed) return;
+    if (this.knockdownPhase === 'knockdown' || this.knockdownPhase === 'down_hold') {
+      // Refresh extended floor hold if crit while already down
+      if (this.knockdownPhase === 'down_hold') {
+        this.knockdownPhaseTimer = 0;
+      }
+      return;
+    }
+    this.knockdownPhase = 'knockdown';
+    this.knockdownPhaseTimer = 0;
+    this.staggerPlayed = false;
+    this.hitRecoil = 1.0;
+    this.mixer.stopAllAction();
+    const kbAct = this.actions.get('knockback');
+    if (kbAct) {
+      kbAct.reset();
+      kbAct.setLoop(THREE.LoopOnce, 1);
+      kbAct.clampWhenFinished = true;
+      kbAct.setEffectiveWeight(1.0);
+      kbAct.setEffectiveTimeScale(1.0);
+      kbAct.play();
+      this.activeClip = 'knockback';
+    }
+  }
+
+  /** Returns true while the zombie is falling from a crit, lying on the floor, or standing back up. */
+  isIncapacitated(): boolean {
+    return this.knockdownPhase !== 'none';
+  }
+
+  private updateBloodPool(dt: number): void {
+    if (!this.bloodPoolActive) return;
+    this.bloodPoolTimer += dt;
+    const p = THREE.MathUtils.clamp(this.bloodPoolTimer / 2.8, 0, 1);
+    const eased = 1 - Math.pow(1 - p, 2.6);
+    this.bloodPoolMesh.visible = true;
+    this.bloodPoolMesh.scale.setScalar(THREE.MathUtils.lerp(0.10, 1.48, eased));
+    this.bloodPoolMat.opacity = THREE.MathUtils.lerp(0.0, 0.92, Math.min(1, p * 1.45));
   }
 
   setHitFlash(intensity: number): void {
@@ -1755,14 +2002,19 @@ export class ZombieSkeletalRig {
     }
 
     // ------------------------------------------------------------------
-    // 0. DEATH: Hard-stop all other clips, play Death01 cleanly once,
-    //    then freeze permanently lying flat on the floor!
+    // 0. DEATH: Hard-stop all other clips, scrub Death01 cleanly once,
+    //    then stop mixer & apply exact finalPose lying flat permanently!
+    //    Also animate the expanding blood pool decal once fully dead.
     // ------------------------------------------------------------------
     if (!input.alive) {
       if (!this.deadPlayed) {
         this.deadPlayed = true;
         this.deathFrozen = false;
         this.deathTimer = 0;
+        this.knockdownPhase = 'none';
+        this.knockdownPhaseTimer = 0;
+        this.bloodPoolActive = false;
+        this.bloodPoolTimer = 0;
         this.mixer.stopAllAction();
         const deathAct = this.actions.get('death');
         if (deathAct) {
@@ -1778,7 +2030,8 @@ export class ZombieSkeletalRig {
       }
 
       if (this.deathFrozen) {
-        // Keep eyes dark and leave every bone frozen flat on the ground
+        // Keep corpse frozen flat on the floor while blood stain continues spreading
+        this.updateBloodPool(dt);
         return;
       }
 
@@ -1788,22 +2041,34 @@ export class ZombieSkeletalRig {
         mat.emissiveIntensity = eyeFade;
       }
 
+      if (this.deathTimer >= this.deathDuration * 0.85) {
+        this.bloodPoolActive = true;
+      }
+      this.updateBloodPool(dt);
+
       const deathAct = this.actions.get('death');
-      if (deathAct && this.deathTimer >= this.deathDuration) {
-        // Clamp to exact final lying-flat frame and freeze permanently
-        deathAct.time = this.deathDuration;
-        deathAct.enabled = true;
-        deathAct.paused = false;
-        this.mixer.update(0);
-        this.root.updateMatrixWorld(true);
+      if (this.deathTimer >= this.deathDuration) {
+        // Stop mixer completely so Three.js LoopOnce can never wrap/reset to standing!
+        this.mixer.stopAllAction();
+        this.activeClip = '';
+        this.applyPoseSnapshot(this.deathFinalPose);
         for (const mat of this.eyeMaterials) {
           mat.emissiveIntensity = 0.04;
         }
+        this.bloodPoolActive = true;
         this.deathFrozen = true;
         return;
       }
 
-      this.mixer.update(dt);
+      if (deathAct) {
+        // Scrub explicitly inside [0, duration - 0.002] to avoid end-of-clip wraparound
+        deathAct.paused = false;
+        deathAct.enabled = true;
+        deathAct.time = Math.min(this.deathTimer, Math.max(0, this.deathDuration - 0.002));
+        this.mixer.update(0);
+      } else {
+        this.mixer.update(dt);
+      }
       this.root.updateMatrixWorld(true);
       return;
     }
@@ -1812,23 +2077,93 @@ export class ZombieSkeletalRig {
       this.reset();
     }
 
+    // Trigger critical knockdown if requested by caller
+    if (input.critKnockdown && this.knockdownPhase === 'none') {
+      this.triggerKnockdown();
+    }
+
+    // ------------------------------------------------------------------
+    // 0b. CRITICAL KNOCKDOWN -> EXTENDED FLOOR HOLD -> STAND UP (LayToIdle)
+    // ------------------------------------------------------------------
+    if (this.knockdownPhase !== 'none') {
+      this.knockdownPhaseTimer += dt;
+
+      if (this.knockdownPhase === 'knockdown') {
+        const kbAct = this.actions.get('knockback');
+        if (this.knockdownPhaseTimer >= this.knockdownDuration || !kbAct) {
+          // Hold flat on the floor before standing back up
+          this.mixer.stopAllAction();
+          this.activeClip = '';
+          this.applyPoseSnapshot(this.knockdownFinalPose);
+          this.knockdownPhase = 'down_hold';
+          this.knockdownPhaseTimer = 0;
+          return;
+        }
+        kbAct.paused = false;
+        kbAct.enabled = true;
+        kbAct.time = Math.min(this.knockdownPhaseTimer, Math.max(0, this.knockdownDuration - 0.002));
+        this.mixer.update(0);
+        this.root.updateMatrixWorld(true);
+        return;
+      }
+
+      if (this.knockdownPhase === 'down_hold') {
+        // Stay motionless on the floor longer before rising
+        if (this.knockdownPhaseTimer >= this.downHoldDuration) {
+          const suAct = this.actions.get('standup');
+          if (suAct) {
+            this.mixer.stopAllAction();
+            suAct.reset();
+            suAct.setLoop(THREE.LoopOnce, 1);
+            suAct.clampWhenFinished = false;
+            suAct.setEffectiveWeight(1.0);
+            suAct.setEffectiveTimeScale(1.0);
+            suAct.play();
+            this.activeClip = 'standup';
+            this.knockdownPhase = 'standup';
+            this.knockdownPhaseTimer = 0;
+            suAct.time = 0;
+            this.mixer.update(0);
+            this.root.updateMatrixWorld(true);
+          } else {
+            this.knockdownPhase = 'none';
+            this.knockdownPhaseTimer = 0;
+            this.playClip('idle', 0.25);
+          }
+        }
+        return;
+      }
+
+      if (this.knockdownPhase === 'standup') {
+        const suAct = this.actions.get('standup');
+        if (!suAct || this.knockdownPhaseTimer >= this.standupDuration) {
+          this.knockdownPhase = 'none';
+          this.knockdownPhaseTimer = 0;
+          this.playClip('idle', 0.22);
+        } else {
+          suAct.paused = false;
+          suAct.enabled = true;
+          suAct.time = Math.min(this.knockdownPhaseTimer, Math.max(0, this.standupDuration - 0.002));
+          this.mixer.update(0);
+          this.root.updateMatrixWorld(true);
+          return;
+        }
+      }
+    }
+
     const isStaff = this.variant === 'staff';
     const kbAmt = THREE.MathUtils.clamp(input.knockbackAmt ?? 0, 0, 1);
 
+    // Regular hit / shove: play in-place Hit_Chest / Hit_Head stagger ONLY (never Hit_Knockback!)
     if (input.staggering || kbAmt > 0.18) {
       if (!this.staggerPlayed) {
         this.staggerPlayed = true;
         this.hitRecoil = 1.0;
         this.hitToggle = !this.hitToggle;
-        const useKnockback = kbAmt > 0.22 && this.actions.has('knockback');
-        const hitKey = useKnockback
-          ? 'knockback'
-          : this.hitToggle && this.actions.has('hit2')
-            ? 'hit2'
-            : 'hit';
+        const hitKey = this.hitToggle && this.actions.has('hit2') ? 'hit2' : 'hit';
         this.playClip(hitKey, 0.06);
         const hAct = this.actions.get(hitKey);
-        if (hAct) hAct.timeScale = useKnockback ? 1.15 : isStaff ? 1.12 : 0.94;
+        if (hAct) hAct.timeScale = isStaff ? 1.05 : 0.88;
       }
     } else {
       this.staggerPlayed = false;

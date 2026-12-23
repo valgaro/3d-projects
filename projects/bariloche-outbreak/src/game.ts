@@ -1894,8 +1894,13 @@ export class BarilocheGame {
       meta.staggerAccum = 0;
       meta.flinchTimer = 0;
       z.state = 'stagger';
-      z.staggerTimer =
-        opts.staggerDuration ?? (opts.isCrit ? 1.18 : isGuest ? 0.62 : 0.78);
+      const isCritKnockdown = Boolean(opts.isCrit || (opts.isMelee && effectiveDmg >= 40));
+      if (isCritKnockdown) {
+        z.skeletalRig?.triggerKnockdown();
+        z.staggerTimer = Math.max(opts.staggerDuration ?? 0, 4.1);
+      } else {
+        z.staggerTimer = opts.staggerDuration ?? (isGuest ? 0.62 : 0.78);
+      }
     } else {
       // Shrugs through unfocused shot with brief heavy flinch slowdown while staying on the hunt
       meta.flinchTimer = 0.24;
@@ -2856,9 +2861,11 @@ export class BarilocheGame {
       let moving = false;
       const isGrabbing = this.grabbedBy === z;
 
-      if (z.state === 'stagger') {
-        z.staggerTimer -= dt;
-        if (z.staggerTimer <= 0) z.state = 'chase';
+      if (z.state === 'stagger' || z.skeletalRig?.isIncapacitated()) {
+        if (z.staggerTimer > 0) z.staggerTimer -= dt;
+        if (!z.skeletalRig?.isIncapacitated() && z.staggerTimer <= 0) {
+          z.state = 'chase';
+        }
       } else {
         const dx = this.playerX - z.x;
         const dz = this.playerZ - z.z;
