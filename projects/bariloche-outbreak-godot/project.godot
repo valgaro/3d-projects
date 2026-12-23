@@ -1,0 +1,29 @@
+; Engine configuration file.
+; Generated for the parallel Godot 4 migration of Bariloche Outbreak.
+
+config_version=5
+
+[application]
+
+config/name="Bariloche Outbreak"
+config/description="Survival horror at Hotel Nahuel Huapi (Godot 4 parallel port)."
+run/main_scene="res://scenes/main.tscn"
+config/features=PackedStringArray("4.3", "GL Compatibility")
+config/icon="res://assets/ui/favicon-192.png"
+
+[autoload]
+
+DataLoader="*res://scripts/data_loader.gd"
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+environment/defaults/default_clear_color=Color(0.03, 0.04, 0.07, 1)
