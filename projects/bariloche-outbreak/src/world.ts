@@ -216,12 +216,16 @@ function createContactShadowMaterial(): THREE.ShaderMaterial {
   });
 }
 
-function createBlizzardWindowMaterial(): THREE.ShaderMaterial {
+type WindowVariant = 'forest' | 'lake' | 'porch' | 'ridge';
+
+function createBlizzardWindowMaterial(swayAmp = 0.014, mistStrength = 0.22): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },
       uMap: { value: null },
       uHasMap: { value: 0 },
+      uSwayAmp: { value: swayAmp },
+      uMistStrength: { value: mistStrength },
     },
     vertexShader: `
       varying vec2 vUv;
@@ -234,6 +238,8 @@ function createBlizzardWindowMaterial(): THREE.ShaderMaterial {
       uniform float uTime;
       uniform sampler2D uMap;
       uniform float uHasMap;
+      uniform float uSwayAmp;
+      uniform float uMistStrength;
       varying vec2 vUv;
 
       float hash(vec2 p) {
@@ -272,20 +278,22 @@ function createBlizzardWindowMaterial(): THREE.ShaderMaterial {
 
         vec3 col;
         if (uHasMap > 0.5) {
-          // Organic wind sway anchored at the ground, strongest across the upper pine canopy & branches
+          // Organic wind sway anchored at the ground (scaled by uSwayAmp so rigid stone/timber stay solid!)
           float heightMask = smoothstep(0.05, 0.92, uv.y);
-          float branchRipple = sin(uv.y * 14.0 + loopW * 2.0) * 0.0045 + cos(uv.x * 9.0 - loopW * 2.0) * 0.003;
+          float rippleAmp = uSwayAmp * 0.32;
+          float branchRipple = sin(uv.y * 14.0 + loopW * 2.0) * rippleAmp + cos(uv.x * 9.0 - loopW * 2.0) * (rippleAmp * 0.65);
           vec2 swayUv = uv;
-          swayUv.x += (gustWave * 0.014 + branchRipple) * heightMask;
-          swayUv.y += sin(uv.x * 6.0 + loopW) * 0.003 * heightMask;
+          swayUv.x += (gustWave * uSwayAmp + branchRipple) * heightMask;
+          swayUv.y += sin(uv.x * 6.0 + loopW) * (uSwayAmp * 0.2) * heightMask;
           // Slight overscan zoom so edges never clamp-stretch during sway
-          swayUv = (swayUv - 0.5) * 0.94 + 0.5;
+          float zoom = mix(1.0, 0.94, clamp(uSwayAmp / 0.014, 0.0, 1.0));
+          swayUv = (swayUv - 0.5) * zoom + 0.5;
           col = texture2D(uMap, clamp(swayUv, 0.002, 0.998)).rgb;
 
-          // Subtle cold moonlit blizzard mist sweeping through the upper valley
-          float haze = noise(vec2(uv.x * 2.6 + t * 0.22, uv.y * 2.2 - t * 0.05));
-          float valleyBand = smoothstep(0.18, 0.78, uv.y);
-          col = mix(col, vec3(0.24, 0.36, 0.50), haze * 0.22 * valleyBand);
+          // Subtle cold moonlit blizzard mist sweeping through the exterior scene
+          float haze = noise(vec2(uv.x * 2.6 + t * 0.24, uv.y * 2.2 - t * 0.05));
+          float valleyBand = smoothstep(0.10, 0.80, uv.y);
+          col = mix(col, vec3(0.26, 0.38, 0.52), haze * uMistStrength * valleyBand);
         } else {
           // Procedural fallback before texture loads
           vec3 skyTop = vec3(0.04, 0.11, 0.22);
@@ -1060,6 +1068,7 @@ export class HotelWorld {
   private radioDialMat: THREE.MeshStandardMaterial | null = null;
   private artTextures: Record<string, THREE.Texture> = {};
   private blizzardWindowMat: THREE.ShaderMaterial;
+  private blizzardWindowMats: Record<WindowVariant, THREE.ShaderMaterial>;
   private lightShaftMat: THREE.ShaderMaterial;
   private dustMotesMat: THREE.ShaderMaterial;
   private eastSconceBulbs: THREE.MeshStandardMaterial[] = [];
@@ -1096,7 +1105,13 @@ export class HotelWorld {
 
     this.physicsWorld = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
     this.contactShadowMat = createContactShadowMaterial();
-    this.blizzardWindowMat = createBlizzardWindowMaterial();
+    this.blizzardWindowMats = {
+      forest: createBlizzardWindowMaterial(0.014, 0.22), // Full pine canopy wind sway
+      lake: createBlizzardWindowMaterial(0.004, 0.26),   // Gentle lake/mist drift, solid horizon
+      porch: createBlizzardWindowMaterial(0.0005, 0.28), // Rigid timber veranda posts + blowing snow
+      ridge: createBlizzardWindowMaterial(0.002, 0.30),  // Solid granite spires + swirling fog
+    };
+    this.blizzardWindowMat = this.blizzardWindowMats.forest;
     this.lightShaftMat = createLightShaftMaterial();
 
     // Cold breath vapor particle system (single instanced draw call, uploaded during shader warmup)
@@ -1194,6 +1209,9 @@ export class HotelWorld {
       paintCatedralTex,
       paintFoundersTex,
       windowForestTex,
+      windowLakeTex,
+      windowPorchTex,
+      windowRidgeTex,
     ] = await Promise.all([
       loadTex('assets/textures/timber_wall.jpg', true),
       loadTex('assets/textures/timber_wall_normal.jpg', false),
@@ -1221,6 +1239,9 @@ export class HotelWorld {
       loadTex('assets/art/painting_catedral_cracked.jpg', true),
       loadTex('assets/art/painting_founders.jpg', true),
       loadTex('assets/art/window_forest_storm.jpg', true),
+      loadTex('assets/art/window_lake_storm.jpg', true),
+      loadTex('assets/art/window_porch_snow.jpg', true),
+      loadTex('assets/art/window_study_ridge.jpg', true),
     ]);
 
     for (const artTex of [
@@ -1231,14 +1252,23 @@ export class HotelWorld {
       paintCatedralTex,
       paintFoundersTex,
       windowForestTex,
+      windowLakeTex,
+      windowPorchTex,
+      windowRidgeTex,
     ]) {
       artTex.wrapS = THREE.ClampToEdgeWrapping;
       artTex.wrapT = THREE.ClampToEdgeWrapping;
       artTex.anisotropy = 4;
       artTex.needsUpdate = true;
     }
-    this.blizzardWindowMat.uniforms.uMap.value = windowForestTex;
-    this.blizzardWindowMat.uniforms.uHasMap.value = 1;
+    this.blizzardWindowMats.forest.uniforms.uMap.value = windowForestTex;
+    this.blizzardWindowMats.forest.uniforms.uHasMap.value = 1;
+    this.blizzardWindowMats.lake.uniforms.uMap.value = windowLakeTex;
+    this.blizzardWindowMats.lake.uniforms.uHasMap.value = 1;
+    this.blizzardWindowMats.porch.uniforms.uMap.value = windowPorchTex;
+    this.blizzardWindowMats.porch.uniforms.uHasMap.value = 1;
+    this.blizzardWindowMats.ridge.uniforms.uMap.value = windowRidgeTex;
+    this.blizzardWindowMats.ridge.uniforms.uHasMap.value = 1;
     this.artTextures = {
       signLobby: signLobbyTex,
       signDining: signDiningTex,
@@ -1744,7 +1774,8 @@ export class HotelWorld {
     rotY: number,
     width: number,
     height: number,
-    castBeam = true
+    castBeam = true,
+    variant: WindowVariant = 'forest'
   ): void {
     const g = new THREE.Group();
     g.position.set(x, y, z);
@@ -1753,8 +1784,11 @@ export class HotelWorld {
     const frameMat = this.windowFrameMat;
     const frostSillMat = this.windowFrostMat;
 
-    // Animated Patagonian blizzard & pines pane
-    const pane = new THREE.Mesh(new THREE.PlaneGeometry(width, height), this.blizzardWindowMat);
+    // Animated Patagonian blizzard pane tailored to each room's compass view
+    const pane = new THREE.Mesh(
+      new THREE.PlaneGeometry(width, height),
+      this.blizzardWindowMats[variant] ?? this.blizzardWindowMat
+    );
     pane.position.z = 0.03;
     g.add(pane);
 
@@ -2431,23 +2465,23 @@ export class HotelWorld {
     const wroughtIronMat = new THREE.MeshStandardMaterial({ color: 0x1b1d20, roughness: 0.44, metalness: 0.84, envMapIntensity: 1.1 });
 
     // --- 1. FROSTED PATAGONIAN BLIZZARD WINDOWS & MOONLIGHT SHAFTS ACROSS ALL 5 ROOMS ---
-    // Lobby: Hero North-East blizzard bay window (visible in lobby_main!) + South storm porch window (env_lobby_window)
-    this.addAlpineWindow(story, 4.1, 2.38, -5.86, 0, 2.25, 1.85, true);
-    this.addAlpineWindow(story, -3.2, 2.38, 5.86, Math.PI, 2.4, 1.85, true);
+    // Lobby: Hero North-East Lake Nahuel Huapi bay window + South snow-buried veranda porch window (env_lobby_window)
+    this.addAlpineWindow(story, 4.1, 2.38, -5.86, 0, 2.25, 1.85, true, 'lake');
+    this.addAlpineWindow(story, -3.2, 2.38, 5.86, Math.PI, 2.4, 1.85, true, 'porch');
 
-    // West Corridor: North blizzard window casting cold blue glow down the dark hallway
-    this.addAlpineWindow(story, -21.8, 2.28, -3.06, 0, 1.8, 1.55, true);
+    // West Corridor: North blizzard window looking into dense cypress pine forest
+    this.addAlpineWindow(story, -21.8, 2.28, -3.06, 0, 1.8, 1.55, true, 'forest');
 
-    // Patagonian Dining Hall: Twin tall blizzard windows flanking the cold Stone Fireplace!
-    this.addAlpineWindow(story, -25.8, 2.42, -25.86, 0, 2.15, 1.95, true);
-    this.addAlpineWindow(story, -18.2, 2.42, -25.86, 0, 2.15, 1.95, true);
+    // Patagonian Dining Hall: Twin tall north windows overlooking Lake Nahuel Huapi & Andes!
+    this.addAlpineWindow(story, -25.8, 2.42, -25.86, 0, 2.15, 1.95, true, 'lake');
+    this.addAlpineWindow(story, -18.2, 2.42, -25.86, 0, 2.15, 1.95, true, 'lake');
 
-    // East Stairway Gallery: North & South storm windows
-    this.addAlpineWindow(story, 17.4, 2.28, -3.46, 0, 1.75, 1.55, true);
-    this.addAlpineWindow(story, 24.8, 2.28, 3.46, Math.PI, 1.75, 1.55, false);
+    // East Stairway Gallery: North pine forest & South veranda porch storm windows
+    this.addAlpineWindow(story, 17.4, 2.28, -3.46, 0, 1.75, 1.55, true, 'forest');
+    this.addAlpineWindow(story, 24.8, 2.28, 3.46, Math.PI, 1.75, 1.55, false, 'porch');
 
-    // Manager's Study: Tall frosted north blizzard window illuminating the frost-rimmed Specimen Table
-    this.addAlpineWindow(story, 19.6, 2.32, -24.86, 0, 2.05, 1.78, true);
+    // Manager's Study: Tall frosted north window looking at jagged granite Andean spires
+    this.addAlpineWindow(story, 19.6, 2.32, -24.86, 0, 2.05, 1.78, true, 'ridge');
 
     // --- 2. SPECULAR MELTED-SNOW PUDDLES, ANDEAN FROST RIME & BLOOD/DRAG FLOOR DECALS ---
     const puddleTex = createPuddleOrFrostTexture('puddle');
@@ -2997,7 +3031,9 @@ export class HotelWorld {
 
   tickVfx(dt: number, elapsed: number): void {
     // Animate frosted alpine storm windows & volumetric dust motes (synced to player's flashlight cone)
-    this.blizzardWindowMat.uniforms.uTime.value = elapsed;
+    for (const wMat of Object.values(this.blizzardWindowMats)) {
+      wMat.uniforms.uTime.value = elapsed;
+    }
     this.dustMotesMat.uniforms.uTime.value = elapsed;
     this.dustMotesMat.uniforms.uFlashPos.value.copy(this.flashlight.position);
     this.tmpFlashDir.subVectors(this.flashlightTarget.position, this.flashlight.position);
