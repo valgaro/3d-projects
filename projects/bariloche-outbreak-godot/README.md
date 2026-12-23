@@ -5,32 +5,42 @@ Parallel Godot 4.3+ port of [`projects/bariloche-outbreak/`](../bariloche-outbre
 ## Structure
 
 - `project.godot` — Godot 4.3 project (`GL Compatibility` renderer for desktop + optional Web export)
-- `assets/` — Copied 3D models (`.glb`), PBR textures, Nano Banana art, audio, fonts, and UI icons
+- `assets/` — 3D models (`.glb`), PBR textures, Nano Banana art, audio, fonts, and UI icons
 - `data/` — JSON exported directly from the TypeScript source (`hotel_data.json`, `inventory_data.json`, `i18n_data.json`)
 - `tools/export_data.mjs` — Re-exports data from `projects/bariloche-outbreak/src/` whenever it changes
-- `scripts/data_loader.gd` — Autoload singleton that loads the JSON data files
-- `scenes/main.tscn` — Phase 1 bootstrap scene confirming all data loads cleanly
-
-## Re-exporting Data
-
-From the repository root:
-
-```bash
-node projects/bariloche-outbreak-godot/tools/export_data.mjs
-```
+- `shaders/window_blizzard.gdshader` — Parallax + Fresnel storm window shader with drifting snow
+- `scripts/`
+  - `data_loader.gd` — Autoload singleton loading the JSON data files
+  - `hotel_builder.gd` — Builds all 5 rooms, PBR surfaces, colliders, props, windows, signs, fireplaces, grounded pickups (reusing desk `MateSet`/`ThermosFlask`)
+  - `camera_director.gd` — Fixed RE-style `Camera3D` switching per room zone
+  - `player_controller.gd` — Gendarme Nacional rig (`gendarme.glb`), flashlight, muzzle flash, cold breath particles, movement, death-pose freeze
+  - `zombie_controller.gd` — Staff/tourist zombies with native GLB animations, crossfades, stagger, knockback, blood pool, clamped death pose
+  - `inventory_system.gd` — 6×4 attaché case + manual mate/termo/kettle crafting chain
+  - `audio_manager.gd` — AM-filtered looping radio track (`restart` on New Game, no synth fallback), ambience, WAV SFX pool
+  - `ui_manager.gd` — Title screen, HUD, Attaché Case, Diary viewer, Pause, Game Over, Victory, Pro Mode, EN / ES-AR
+  - `game_manager.gd` — Full game loop, combat, doors, diaries, fireplace boiling, checkpoints
 
 ## Opening Locally
 
 1. Install **Godot 4.3 or newer** (standard build, not .NET).
 2. Open `projects/bariloche-outbreak-godot/project.godot`.
-3. Press **Play (F5)** to verify the Phase 0/1 bootstrap scene.
+3. Press **Play (F5)**.
+
+## Controls
+
+- `WASD` / Arrows: Move (`Shift` Run, `Q` Quick-Turn / Break Free)
+- `Space` / `F` / Left-Click: Fire pistol (Right-Click: Aim)
+- `R`: Reload
+- `E`: Interact (pickups, doors, notes, boil kettle at lit fireplace)
+- `Tab` / `I`: Attaché Case (Use / Combine / Discard)
+- `Esc`: Pause / Close menu
 
 ## Status
 
 - [x] **Phase 0:** Export `hotelData.ts`, `inventory.ts`, `i18n.ts` to JSON
 - [x] **Phase 1:** Project skeleton, assets copied, headless import verified
-- [ ] **Phase 2:** Hotel Lobby vertical slice & fixed cameras
-- [ ] **Phase 3:** Player rig & movement
-- [ ] **Phase 4:** Zombies & animation retargeting
-- [ ] **Phase 5:** Core gameplay, mate crafting, Pro Mode & UI
-- [ ] **Phase 6:** Audio & shader polish
+- [x] **Phase 2:** Hotel world (5 rooms), PBR materials, storm window shader, fixed cameras
+- [x] **Phase 3:** Player rig (`gendarme.glb`) & movement, flashlight, cold breath
+- [x] **Phase 4:** Zombies, native animations, combat, blood pool, death-pose freeze
+- [x] **Phase 5:** Inventory, manual mate crafting, Pro Mode, EN/ES-AR UI, checkpoints
+- [x] **Phase 6:** AM-radio looping audio manager & headless smoke verification
