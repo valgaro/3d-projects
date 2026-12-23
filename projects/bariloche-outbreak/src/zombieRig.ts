@@ -788,7 +788,7 @@ function getSharedZombieTextures(variant: 'staff' | 'guest'): SharedZombieTextur
 }
 
 const ZOMBIE_BONE_MAP: ReadonlyArray<[string, string[]]> = [
-  ['pelvis', ['Hips']],
+  ['pelvis', ['Body']],
   ['spine_01', ['Abdomen']],
   ['spine_02', ['Torso']],
   ['spine_03', ['Chest']],
@@ -827,16 +827,24 @@ const _zCurrW = new THREE.Quaternion();
 const _zVecA = new THREE.Vector3();
 const _zVecB = new THREE.Vector3();
 const _zVecC = new THREE.Vector3();
+const _zPosAnkle = new THREE.Vector3();
+const _zPosLocal = new THREE.Vector3();
 
 /**
  * Retargets a Quaternius UAL 65-bone mocap clip (zombie_anims.glb) onto a
- * Quaternius Ultimate Modular Men 62-bone skeleton (Business_Man / Adventurer)
- * using exact world-space rotation deltas so arms, spine & legs never twist.
+ * Quaternius Ultimate Modular Men 62-bone skeleton (Business_Man / Adventurer).
+ *
+ * Key rig fixes:
+ *  - Maps UAL `pelvis` -> `Body` (parent of Hips AND both UpperLegs) so legs follow hips & fall on Death01.
+ *  - Emits `Body.position` (vertical Y drop scaled to model height, keeping X/Z in place for loops).
+ *  - Emits `FootL.position` / `FootR.position` derived from `LowerLeg.L_end` / `LowerLeg.R_end` each frame
+ *    so the detached IK foot bones follow the ankles cleanly with ZERO leg stretching!
  */
 function retargetUalClipToZombie(
   clip: THREE.AnimationClip,
   srcScene: THREE.Object3D,
-  dstModel: THREE.Object3D
+  dstModel: THREE.Object3D,
+  opts: { isDeath?: boolean } = {}
 ): THREE.AnimationClip | null {
   const srcClone = SkeletonUtils.clone(srcScene);
   srcClone.updateMatrixWorld(true);
@@ -865,7 +873,7 @@ function retargetUalClipToZombie(
 
   if (dstBones.size < 8) return null;
 
-  // Compute T-pose -> A-pose shortest-arc alignment for arms so mocap arms don't flare or cross
+  // Align target arm rest directions to source T-pose so mocap arms don't flare or cross
   const alignArm = (upperSrc: string, lowerSrc: string, handSrc: string) => {
     const sU = srcNodes.get(upperSrc);
     const sL = srcNodes.get(lowerSrc);
@@ -890,7 +898,42 @@ function retargetUalClipToZombie(
   alignArm('upperarm_l', 'lowerarm_l', 'hand_l');
   alignArm('upperarm_r', 'lowerarm_r', 'hand_r');
 
-  // Sample source clip at 30 FPS (capped to clean duration)
+  // Capture rest world positions for Body/pelvis height scaling & detached ankle tracking
+  const srcPelvis = srcNodes.get('pelvis');
+  const dstBodyEntry = dstBones.get('pelvis');
+  const srcPelvisRestWPos = srcPelvis ? srcPelvis.getWorldPosition(new THREE.Vector3()) : new THREE.Vector3(0, 0.9, 0);
+  const dstBodyRestWPos = dstBodyEntry ? dstBodyEntry.bone.getWorldPosition(new THREE.Vector3()) : new THREE.Vector3(0, 0.84, 0);
+  const dstBodyRestLPos = dstBodyEntry ? dstBodyEntry.bone.position.clone() : new THREE.Vector3();
+
+  // Compute height ratio between dstModel & srcClone (both in world units)
+  const heightRatio =
+    srcPelvisRestWPos.y > 0.05 && dstBodyRestWPos.y > 0.05
+      ? dstBodyRestWPos.y / srcPelvisRestWPos.y
+      : 1.0;
+
+  // Locate detached IK foot bones and their corresponding shin-end ankle markers
+  const findFirst = (names: string[]) => {
+    for (const n of names) {
+      const o = dstModel.getObjectByName(n);
+      if (o) return o;
+    }
+    return undefined;
+  };
+  const footL = findFirst(['FootL', 'Foot.L', 'Foot_L']);
+  const footR = findFirst(['FootR', 'Foot.R', 'Foot_R']);
+  const shinEndL = findFirst(['LowerLegL_end', 'LowerLeg.L_end', 'LowerLeg_L_end']);
+  const shinEndR = findFirst(['LowerLegR_end', 'LowerLeg.R_end', 'LowerLeg_R_end']);
+  const lowerLegL = dstBones.get('calf_l')?.bone;
+  const lowerLegR = dstBones.get('calf_r')?.bone;
+
+  const footLRestLPos = footL ? footL.position.clone() : null;
+  const footRRestLPos = footR ? footR.position.clone() : null;
+
+  // Fallback shin length offset if *_end node is missing
+  const shinLenL = new THREE.Vector3(0, 0.0045, 0);
+  const shinLenR = new THREE.Vector3(0, 0.0045, 0);
+
+  // Sample source clip at 30 FPS
   const duration = Math.max(0.05, clip.duration);
   const fps = 30;
   const numFrames = Math.max(2, Math.min(90, Math.round(duration * fps) + 1));
@@ -908,30 +951,55 @@ function retargetUalClipToZombie(
   for (const sName of boneOrder) {
     valuesByBone.set(sName, []);
   }
+  const bodyPosVals: number[] = [];
+  const footLPosVals: number[] = [];
+  const footRPosVals: number[] = [];
 
-  // Save dstModel original local quats so we can compute exact parent world rotations per frame
+  // Save dstModel bind pose
   const savedDstQuats = new Map<string, THREE.Quaternion>();
   for (const sName of boneOrder) {
     savedDstQuats.set(sName, dstBones.get(sName)!.bone.quaternion.clone());
+  }
+
+  // Track min world Y during the clip so floor contact stays grounded
+  const isDeath = Boolean(opts.isDeath);
+  let srcBaseY0 = srcPelvisRestWPos.y;
+  if (isDeath) {
+    mixer.setTime(0);
+    srcClone.updateMatrixWorld(true);
+    if (srcPelvis) {
+      srcBaseY0 = srcPelvis.getWorldPosition(_zVecA).y;
+    }
   }
 
   for (let f = 0; f < numFrames; f++) {
     mixer.setTime(times[f]);
     srcClone.updateMatrixWorld(true);
 
-    // Apply in topological parent-to-child order onto dstModel temporarily
+    // 1. Update Body (pelvis) vertical position first so child world positions are exact
+    if (srcPelvis && dstBodyEntry && dstBodyEntry.bone.parent) {
+      const sPos = srcPelvis.getWorldPosition(_zVecA);
+      const rawDy = (sPos.y - (isDeath ? srcBaseY0 : srcPelvisRestWPos.y)) * heightRatio;
+      // On Death01 clamp floor clearance at ~0.12m so the corpse lies squarely on top of the carpet
+      const minAllowedY = isDeath ? 0.12 : dstBodyRestWPos.y * 0.45;
+      const targetWY = Math.max(minAllowedY, dstBodyRestWPos.y + rawDy);
+      _zPosLocal.set(dstBodyRestWPos.x, targetWY, dstBodyRestWPos.z);
+      dstBodyEntry.bone.parent.worldToLocal(_zPosLocal);
+      dstBodyEntry.bone.position.copy(_zPosLocal);
+      dstBodyEntry.bone.updateMatrixWorld(true);
+      bodyPosVals.push(_zPosLocal.x, _zPosLocal.y, _zPosLocal.z);
+    }
+
+    // 2. Apply world-space rotation deltas in topological parent-to-child order
     for (const sName of boneOrder) {
       const sNode = srcNodes.get(sName)!;
       const sW0 = srcRestW.get(sName)!;
       const sWt = sNode.getWorldQuaternion(_zCurrW);
 
-      // World-space delta from source rest pose: deltaW = sWt * sW0^-1
       const deltaW = _zQuatA.copy(sWt).multiply(_zQuatB.copy(sW0).invert());
-
       const dEntry = dstBones.get(sName)!;
       const targetW = _zQuatC.copy(deltaW).multiply(dEntry.refW);
 
-      // Convert target world quaternion into dst bone local quaternion
       const parent = dEntry.bone.parent;
       if (parent) {
         parent.updateMatrixWorld(true);
@@ -941,7 +1009,7 @@ function retargetUalClipToZombie(
       } else {
         dEntry.bone.quaternion.copy(targetW).normalize();
       }
-      dEntry.bone.updateMatrixWorld(false);
+      dEntry.bone.updateMatrixWorld(true);
 
       const arr = valuesByBone.get(sName)!;
       arr.push(
@@ -951,12 +1019,44 @@ function retargetUalClipToZombie(
         dEntry.bone.quaternion.w
       );
     }
+
+    // 3. Snap detached IK foot bones (FootL / FootR) directly onto the animated shin ankles!
+    dstModel.updateMatrixWorld(true);
+    if (footL && footL.parent) {
+      if (shinEndL) {
+        shinEndL.getWorldPosition(_zPosAnkle);
+      } else if (lowerLegL) {
+        _zPosAnkle.copy(shinLenL);
+        lowerLegL.localToWorld(_zPosAnkle);
+      } else {
+        footL.getWorldPosition(_zPosAnkle);
+      }
+      if (_zPosAnkle.y < 0.04) _zPosAnkle.y = 0.04;
+      footL.parent.worldToLocal(_zPosAnkle);
+      footLPosVals.push(_zPosAnkle.x, _zPosAnkle.y, _zPosAnkle.z);
+    }
+    if (footR && footR.parent) {
+      if (shinEndR) {
+        shinEndR.getWorldPosition(_zPosAnkle);
+      } else if (lowerLegR) {
+        _zPosAnkle.copy(shinLenR);
+        lowerLegR.localToWorld(_zPosAnkle);
+      } else {
+        footR.getWorldPosition(_zPosAnkle);
+      }
+      if (_zPosAnkle.y < 0.04) _zPosAnkle.y = 0.04;
+      footR.parent.worldToLocal(_zPosAnkle);
+      footRPosVals.push(_zPosAnkle.x, _zPosAnkle.y, _zPosAnkle.z);
+    }
   }
 
-  // Restore dstModel bind pose
+  // Restore dstModel bind pose completely
   for (const sName of boneOrder) {
     dstBones.get(sName)!.bone.quaternion.copy(savedDstQuats.get(sName)!);
   }
+  if (dstBodyEntry) dstBodyEntry.bone.position.copy(dstBodyRestLPos);
+  if (footL && footLRestLPos) footL.position.copy(footLRestLPos);
+  if (footR && footRRestLPos) footR.position.copy(footRRestLPos);
   dstModel.updateMatrixWorld(true);
   mixer.stopAllAction();
 
@@ -965,6 +1065,21 @@ function retargetUalClipToZombie(
     const dBone = dstBones.get(sName)!.bone;
     tracks.push(
       new THREE.QuaternionKeyframeTrack(`${dBone.name}.quaternion`, times, valuesByBone.get(sName)!)
+    );
+  }
+  if (dstBodyEntry && bodyPosVals.length === numFrames * 3) {
+    tracks.push(
+      new THREE.VectorKeyframeTrack(`${dstBodyEntry.bone.name}.position`, times, bodyPosVals)
+    );
+  }
+  if (footL && footLPosVals.length === numFrames * 3) {
+    tracks.push(
+      new THREE.VectorKeyframeTrack(`${footL.name}.position`, times, footLPosVals)
+    );
+  }
+  if (footR && footRPosVals.length === numFrames * 3) {
+    tracks.push(
+      new THREE.VectorKeyframeTrack(`${footR.name}.position`, times, footRPosVals)
     );
   }
 
@@ -1016,6 +1131,8 @@ export class ZombieSkeletalRig {
   private hitRecoil = 0;
   private prevHitFlash = 0;
   private deathTimer = 0;
+  private deathDuration = 2.0;
+  private deathFrozen = false;
   private hasMocap = false;
 
   constructor(
@@ -1231,14 +1348,19 @@ export class ZombieSkeletalRig {
       for (const [key, clipName, loop] of mocapDefs) {
         const srcClip = retargetSource.clips.find((c) => c.name === clipName);
         if (!srcClip) continue;
-        const retargeted = retargetUalClipToZombie(srcClip, retargetSource.scene, model);
+        const retargeted = retargetUalClipToZombie(srcClip, retargetSource.scene, model, {
+          isDeath: key === 'death',
+        });
         if (!retargeted) continue;
         const action = this.mixer.clipAction(retargeted);
         if (loop) {
           action.setLoop(THREE.LoopRepeat, Infinity);
         } else {
           action.setLoop(THREE.LoopOnce, 1);
-          action.clampWhenFinished = key === 'death' || key === 'knockback';
+          action.clampWhenFinished = key === 'death';
+        }
+        if (key === 'death') {
+          this.deathDuration = retargeted.duration;
         }
         this.actions.set(key, action);
         retargetedCount++;
@@ -1542,19 +1664,18 @@ export class ZombieSkeletalRig {
     if (!info || !info.bone.parent) return;
 
     _zEuler.set(rx * weight, ry * weight, rz * weight, 'YXZ');
-    _zQuatA.setFromEuler(_zEuler); // delta in character root space
+    _zQuatA.setFromEuler(_zEuler);
 
     info.bone.getWorldQuaternion(_zCurrW);
     info.bone.parent.getWorldQuaternion(_zParentW);
     _zParentWInv.copy(_zParentW).invert();
 
-    // Rotate current world orientation by root-space delta (pre-multiply in character frame)
-    // Wait: remove root's own world yaw first so delta is always in the zombie's local facing frame!
     this.root.getWorldQuaternion(_zQuatB);
     _zQuatC.copy(_zQuatB).multiply(_zQuatA).multiply(_zQuatB.clone().invert());
     _zCurrW.premultiply(_zQuatC);
 
     info.bone.quaternion.copy(_zParentWInv.multiply(_zCurrW)).normalize();
+    info.bone.updateMatrixWorld(true);
   }
 
   /**
@@ -1569,9 +1690,7 @@ export class ZombieSkeletalRig {
     _zEuler.set(rx, ry, rz, 'YXZ');
     _zQuatA.setFromEuler(_zEuler);
 
-    // Target world quaternion relative to zombie root facing
     this.root.getWorldQuaternion(_zQuatB);
-    // restWorldQuat at bind pose already includes root identity; compute bone's rest offset in root space
     const targetCharW = _zQuatC.copy(_zQuatA).multiply(info.restWorldQuat);
     const targetWorldW = targetCharW.premultiply(_zQuatB);
 
@@ -1584,10 +1703,12 @@ export class ZombieSkeletalRig {
     } else {
       info.bone.quaternion.slerp(targetLocal, weight);
     }
+    info.bone.updateMatrixWorld(true);
   }
 
   reset(): void {
     this.deadPlayed = false;
+    this.deathFrozen = false;
     this.staggerPlayed = false;
     this.grabBlend = 0;
     this.reachBlend = 0;
@@ -1633,23 +1754,57 @@ export class ZombieSkeletalRig {
       this.hitRecoil = Math.max(0, this.hitRecoil - dt * 3.6);
     }
 
+    // ------------------------------------------------------------------
+    // 0. DEATH: Hard-stop all other clips, play Death01 cleanly once,
+    //    then freeze permanently lying flat on the floor!
+    // ------------------------------------------------------------------
     if (!input.alive) {
       if (!this.deadPlayed) {
         this.deadPlayed = true;
+        this.deathFrozen = false;
         this.deathTimer = 0;
-        this.playClip('death', 0.12);
+        this.mixer.stopAllAction();
+        const deathAct = this.actions.get('death');
+        if (deathAct) {
+          this.deathDuration = Math.max(0.2, deathAct.getClip().duration);
+          deathAct.reset();
+          deathAct.setLoop(THREE.LoopOnce, 1);
+          deathAct.clampWhenFinished = true;
+          deathAct.setEffectiveWeight(1.0);
+          deathAct.setEffectiveTimeScale(1.0);
+          deathAct.play();
+        }
+        this.activeClip = 'death';
       }
+
+      if (this.deathFrozen) {
+        // Keep eyes dark and leave every bone frozen flat on the ground
+        return;
+      }
+
       this.deathTimer += dt;
       const eyeFade = Math.max(0.04, 1.4 * Math.exp(-this.deathTimer * 2.8));
       for (const mat of this.eyeMaterials) {
         mat.emissiveIntensity = eyeFade;
       }
+
+      const deathAct = this.actions.get('death');
+      if (deathAct && this.deathTimer >= this.deathDuration) {
+        // Clamp to exact final lying-flat frame and freeze permanently
+        deathAct.time = this.deathDuration;
+        deathAct.enabled = true;
+        deathAct.paused = false;
+        this.mixer.update(0);
+        this.root.updateMatrixWorld(true);
+        for (const mat of this.eyeMaterials) {
+          mat.emissiveIntensity = 0.04;
+        }
+        this.deathFrozen = true;
+        return;
+      }
+
       this.mixer.update(dt);
       this.root.updateMatrixWorld(true);
-      if (this.head) {
-        const settle = Math.min(1, this.deathTimer * 1.6);
-        this.addCharDelta('head', 0, 0, Math.sin(input.seed * 3.1) * 0.24 * settle);
-      }
       return;
     }
 
@@ -1678,7 +1833,6 @@ export class ZombieSkeletalRig {
     } else {
       this.staggerPlayed = false;
       if (input.grabbing) {
-        // Keep legs planted via idle clip while exact character-space clinch override drives upper body
         this.playClip('idle', 0.10);
         const idl = this.actions.get('idle');
         if (idl) idl.timeScale = 0.55;
@@ -1710,8 +1864,6 @@ export class ZombieSkeletalRig {
     const strideFreq = isStaff ? 3.8 : 2.8;
     const sway = Math.sin(t * 2.1 + input.seed);
     const limpWave = input.moving ? Math.sin(t * strideFreq + input.seed) : sway * 0.35;
-    const twitchPulse = Math.pow(Math.max(0, Math.sin(t * 1.45 + input.seed * 4.7)), 14);
-    const headTwitch = twitchPulse * Math.sin(t * 26.0) * (isStaff ? 0.16 : 0.10);
     const recoilAmt = Math.sin(this.hitRecoil * Math.PI * 0.5);
 
     this.grabBlend += ((input.grabbing ? 1 : 0) - this.grabBlend) * Math.min(1, dt * 11);
@@ -1722,97 +1874,87 @@ export class ZombieSkeletalRig {
     // 1. REWORKED TWO-HANDED GRAB CLINCH & BITE-LUNGE (exact char-space!)
     // ------------------------------------------------------------------
     if (this.grabBlend > 0.02) {
-      // Bite rhythm: 0..0.52 tense shaking hold -> 0.52..0.78 rear head back -> 0.78..0.95 snap forward bite! -> 0.95..1 recoil
       let bitePitch = 0;
-      let torsoLunge = 0.24;
+      let torsoLunge = 0.22;
       if (bitePhase > 0.52 && bitePhase <= 0.78) {
         const w = (bitePhase - 0.52) / 0.26;
-        bitePitch = -0.34 * Math.sin(w * Math.PI * 0.5); // rear head back
+        bitePitch = -0.28 * Math.sin(w * Math.PI * 0.5);
         torsoLunge = 0.14;
       } else if (bitePhase > 0.78 && bitePhase <= 0.95) {
         const l = (bitePhase - 0.78) / 0.17;
-        bitePitch = 0.52 * Math.sin(l * Math.PI * 0.5); // violent snap forward bite!
-        torsoLunge = 0.40;
+        bitePitch = 0.42 * Math.sin(l * Math.PI * 0.5);
+        torsoLunge = 0.36;
       } else if (bitePhase > 0.95) {
         const r = (bitePhase - 0.95) / 0.05;
-        bitePitch = 0.52 * (1 - r);
-        torsoLunge = 0.40 - 0.16 * r;
+        bitePitch = 0.42 * (1 - r);
+        torsoLunge = 0.36 - 0.14 * r;
       }
 
-      const tremble = Math.sin(t * 24.0 + input.seed) * 0.045;
+      const tremble = Math.sin(t * 22.0 + input.seed) * 0.035;
       const g = this.grabBlend;
 
-      // Lean forward & shake shoulders holding player tight
-      this.blendCharPose('abdomen', torsoLunge * 0.45, tremble, tremble * 0.5, g);
-      this.blendCharPose('torso', torsoLunge * 0.55, -tremble * 1.1, 0, g);
-      this.blendCharPose('chest', torsoLunge * 0.45, tremble * 0.8, 0, g);
-      this.blendCharPose('neck', bitePitch * 0.45 + 0.12, 0, (isStaff ? 0.10 : -0.10), g);
-      this.blendCharPose('head', bitePitch * 0.85, Math.sin(t * 14) * 0.06, (isStaff ? 0.14 : -0.14), g);
+      this.blendCharPose('abdomen', torsoLunge * 0.4, tremble, tremble * 0.4, g);
+      this.blendCharPose('torso', torsoLunge * 0.5, -tremble * 0.9, 0, g);
+      this.blendCharPose('chest', torsoLunge * 0.4, tremble * 0.6, 0, g);
+      this.blendCharPose('neck', bitePitch * 0.4 + 0.08, 0, (isStaff ? 0.06 : -0.06), g);
+      this.blendCharPose('head', bitePitch * 0.72, Math.sin(t * 10) * 0.04, (isStaff ? 0.08 : -0.08), g);
 
-      // Both arms reach dead-straight forward & wrap inward onto the player's shoulders!
-      // (-X = pitch arm UP/FORWARD toward +Z; +Y / -Y = angle inward slightly)
-      const armShake = Math.sin(t * 20.0) * 0.04;
+      const armShake = Math.sin(t * 18.0) * 0.035;
       this.blendCharPose('upperArmL', -1.28 + armShake, -0.22, -0.12, g);
       this.blendCharPose('lowerArmL', -0.48 - armShake, -0.28, 0, g);
-      this.blendCharPose('wristL', 0.36, 0, -0.15, g);
+      this.blendCharPose('wristL', 0.32, 0, -0.12, g);
 
       this.blendCharPose('upperArmR', -1.32 - armShake, 0.22, 0.12, g);
       this.blendCharPose('lowerArmR', -0.48 + armShake, 0.28, 0, g);
-      this.blendCharPose('wristR', 0.36, 0, 0.15, g);
+      this.blendCharPose('wristR', 0.32, 0, 0.12, g);
     } else if (kbAmt > 0.15) {
       // ------------------------------------------------------------------
       // 2. REWORKED PUSHBACK / SHOVE STUMBLE (arms thrown wide, chest & head back!)
       // ------------------------------------------------------------------
-      const w = Math.min(1, kbAmt * 1.35);
-      this.addCharDelta('torso', -0.34, 0, limpWave * 0.12, w);
-      this.addCharDelta('chest', -0.28, 0, 0, w);
-      this.addCharDelta('head', -0.46, 0, (isStaff ? 0.18 : -0.18), w);
-      this.addCharDelta('upperArmL', -0.95, 0.32, 0.42, w);
-      this.addCharDelta('upperArmR', -0.90, -0.32, -0.42, w);
+      const w = Math.min(1, kbAmt * 1.25);
+      this.addCharDelta('torso', -0.28, 0, limpWave * 0.08, w);
+      this.addCharDelta('chest', -0.22, 0, 0, w);
+      this.addCharDelta('head', -0.32, 0, (isStaff ? 0.12 : -0.12), w);
+      this.addCharDelta('upperArmL', -0.78, 0.28, 0.36, w);
+      this.addCharDelta('upperArmR', -0.74, -0.28, -0.36, w);
     } else {
       // ------------------------------------------------------------------
-      // 3. LOCOMOTION / IDLE (real mocap + subtle exact char-space zombie flavor!)
+      // 3. LOCOMOTION / IDLE (let real UAL2 Zombie mocap drive head/neck/arms cleanly!)
+      //    Only apply temporary bullet-hit recoil when actively shot.
       // ------------------------------------------------------------------
       if (!this.hasMocap) {
-        // Only apply full procedural hunch & forward reach if fallback upright clip is playing
-        const hunchScale = isStaff ? 1.0 : 1.15;
-        this.blendCharPose('abdomen', 0.12 * hunchScale - recoilAmt * 0.18, 0, limpWave * 0.06, 0.72);
-        this.blendCharPose('torso', 0.16 * hunchScale - recoilAmt * 0.28, limpWave * 0.06, sway * 0.05, 0.78);
-        this.blendCharPose('chest', 0.10 * hunchScale - recoilAmt * 0.22, 0, (isStaff ? -0.06 : 0.06), 0.78);
+        const hunchScale = isStaff ? 1.0 : 1.12;
+        this.blendCharPose('abdomen', 0.12 * hunchScale - recoilAmt * 0.16, 0, limpWave * 0.05, 0.72);
+        this.blendCharPose('torso', 0.14 * hunchScale - recoilAmt * 0.22, limpWave * 0.05, sway * 0.04, 0.78);
+        this.blendCharPose('chest', 0.10 * hunchScale - recoilAmt * 0.18, 0, (isStaff ? -0.05 : 0.05), 0.78);
         this.blendCharPose(
           'upperArmL',
-          -1.08 * this.reachBlend + Math.sin(t * strideFreq + input.seed) * 0.12 + recoilAmt * 0.35,
+          -1.08 * this.reachBlend + Math.sin(t * strideFreq + input.seed) * 0.10 + recoilAmt * 0.32,
           -0.08,
           0.08,
           0.88 * this.reachBlend
         );
         this.blendCharPose(
           'upperArmR',
-          -1.16 * this.reachBlend + Math.cos(t * strideFreq + input.seed) * 0.12 + recoilAmt * 0.35,
+          -1.16 * this.reachBlend + Math.cos(t * strideFreq + input.seed) * 0.10 + recoilAmt * 0.32,
           0.08,
           -0.08,
           0.88 * this.reachBlend
         );
         this.blendCharPose('lowerArmL', -0.28, 0, 0, 0.75 * this.reachBlend);
         this.blendCharPose('lowerArmR', -0.34, 0, 0, 0.75 * this.reachBlend);
-      } else {
-        // With real UAL2 Zombie_Idle_Loop / Zombie_Walk_Fwd_Loop mocap, ONLY layer subtle head-tilt, twitch & hit recoil!
-        if (recoilAmt > 0.01) {
-          this.addCharDelta('torso', -0.22, 0, 0, recoilAmt);
-          this.addCharDelta('chest', -0.24, 0, 0, recoilAmt);
-        }
+      } else if (recoilAmt > 0.01) {
+        // Temporary hit snap-back only (zero idle/walk head-spinning!)
+        this.addCharDelta('torso', -0.18, 0, 0, recoilAmt);
+        this.addCharDelta('chest', -0.20, 0, 0, recoilAmt);
+        this.addCharDelta('head', -0.34, 0, 0, recoilAmt);
       }
-
-      // Eerie crooked head-tilt, twitch & headshot snap recoil (works cleanly on BOTH mocap & fallback!)
-      const headTilt = (isStaff ? 0.16 : -0.15) + sway * 0.07 + headTwitch;
-      this.addCharDelta('neck', 0.06 - recoilAmt * 0.25, 0, headTilt * 0.4);
-      this.addCharDelta('head', -0.08 - recoilAmt * 0.48, headTwitch * 0.4, headTilt * 0.7);
     }
 
     // Secondary cloth sway on the tourist's frayed alpine scarf tail
     if (this.scarfTail) {
-      this.scarfTail.rotation.x = -0.10 + Math.abs(limpWave) * 0.14 + recoilAmt * 0.28 + kbAmt * 0.35;
-      this.scarfTail.rotation.z = -0.06 + limpWave * 0.16;
+      this.scarfTail.rotation.x = -0.10 + Math.abs(limpWave) * 0.14 + recoilAmt * 0.24 + kbAmt * 0.30;
+      this.scarfTail.rotation.z = -0.06 + limpWave * 0.14;
     }
 
     this.root.updateMatrixWorld(true);
