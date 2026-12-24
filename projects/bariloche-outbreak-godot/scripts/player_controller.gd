@@ -70,7 +70,8 @@ func _ready() -> void:
 		_play_anim("Idle", 0.0, true)
 
 	flashlight_spot = SpotLight3D.new()
-	flashlight_spot.position = Vector3(0.18, 1.38, -0.25)
+	# Place origin ahead of the character's hand/body so it never self-shadows the beam
+	flashlight_spot.position = Vector3(0.24, 1.38, -0.62)
 	flashlight_spot.light_color = Color.html("#fff2d2")
 	flashlight_spot.light_energy = 5.4
 	flashlight_spot.spot_range = 21.0
