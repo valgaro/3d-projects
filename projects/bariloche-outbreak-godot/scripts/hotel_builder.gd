@@ -361,14 +361,15 @@ func _build_diaries() -> void:
 
 func _build_room_decor() -> void:
 	# All 8 Nano Banana storm windows matching projects/bariloche-outbreak/src/world.ts
-	_add_window("lobby", Vector3(4.1, 2.38, -5.86), 0.0, Vector2(2.25, 1.85), "res://assets/art/window_lake_storm.jpg", true)
-	_add_window("lobby", Vector3(-3.2, 2.38, 5.86), PI, Vector2(2.4, 1.85), "res://assets/art/window_porch_snow.jpg", true)
-	_add_window("west_corridor", Vector3(-21.8, 2.28, -3.06), 0.0, Vector2(1.8, 1.55), "res://assets/art/window_forest_storm.jpg", true)
-	_add_window("dining_hall", Vector3(-25.8, 2.42, -25.86), 0.0, Vector2(2.15, 1.95), "res://assets/art/window_lake_storm.jpg", true)
-	_add_window("dining_hall", Vector3(-18.2, 2.42, -25.86), 0.0, Vector2(2.15, 1.95), "res://assets/art/window_lake_storm.jpg", true)
-	_add_window("east_gallery", Vector3(17.4, 2.28, -3.46), 0.0, Vector2(1.75, 1.55), "res://assets/art/window_forest_storm.jpg", true)
-	_add_window("east_gallery", Vector3(24.8, 2.28, 3.46), PI, Vector2(1.75, 1.55), "res://assets/art/window_porch_snow.jpg", false)
-	_add_window("study", Vector3(19.6, 2.32, -24.86), 0.0, Vector2(2.05, 1.78), "res://assets/art/window_study_ridge.jpg", true)
+	# Variant tuning: forest (0.014, 0.22), lake (0.004, 0.26), porch (0.0005, 0.28), ridge (0.002, 0.30)
+	_add_window("lobby", Vector3(4.1, 2.38, -5.86), 0.0, Vector2(2.25, 1.85), "res://assets/art/window_lake_storm.jpg", true, 0.004, 0.26)
+	_add_window("lobby", Vector3(-3.2, 2.38, 5.86), PI, Vector2(2.4, 1.85), "res://assets/art/window_porch_snow.jpg", true, 0.0005, 0.28)
+	_add_window("west_corridor", Vector3(-21.8, 2.28, -3.06), 0.0, Vector2(1.8, 1.55), "res://assets/art/window_forest_storm.jpg", true, 0.014, 0.22)
+	_add_window("dining_hall", Vector3(-25.8, 2.42, -25.86), 0.0, Vector2(2.15, 1.95), "res://assets/art/window_lake_storm.jpg", true, 0.004, 0.26)
+	_add_window("dining_hall", Vector3(-18.2, 2.42, -25.86), 0.0, Vector2(2.15, 1.95), "res://assets/art/window_lake_storm.jpg", true, 0.004, 0.26)
+	_add_window("east_gallery", Vector3(17.4, 2.28, -3.46), 0.0, Vector2(1.75, 1.55), "res://assets/art/window_forest_storm.jpg", true, 0.014, 0.22)
+	_add_window("east_gallery", Vector3(24.8, 2.28, 3.46), PI, Vector2(1.75, 1.55), "res://assets/art/window_porch_snow.jpg", false, 0.0005, 0.28)
+	_add_window("study", Vector3(19.6, 2.32, -24.86), 0.0, Vector2(2.05, 1.78), "res://assets/art/window_study_ridge.jpg", true, 0.002, 0.30)
 
 	# Signs & framed paintings at exact world.ts coordinates
 	_add_frame("lobby", Vector3(0.0, 3.05, -5.85), 0.0, Vector2(2.4, 0.72), "res://assets/art/sign_hotel_lobby.jpg", 0.0, false)
@@ -392,7 +393,7 @@ func _build_room_decor() -> void:
 	lobby.add_child(kb)
 
 
-func _add_window(room_id: String, pos: Vector3, rot_y: float, sz: Vector2, tex_path: String, cast_beam: bool = true) -> void:
+func _add_window(room_id: String, pos: Vector3, rot_y: float, sz: Vector2, tex_path: String, cast_beam: bool = true, sway_amp: float = 0.014, mist_strength: float = 0.22) -> void:
 	var parent: Node3D = room_groups.get(room_id, self)
 	var g := Node3D.new()
 	g.position = pos
@@ -407,6 +408,8 @@ func _add_window(room_id: String, pos: Vector3, rot_y: float, sz: Vector2, tex_p
 	pane.position.z = 0.03
 	var smat := ShaderMaterial.new()
 	smat.shader = WINDOW_SHADER
+	smat.set_shader_parameter("sway_amp", sway_amp)
+	smat.set_shader_parameter("mist_strength", mist_strength)
 	if ResourceLoader.exists(tex_path):
 		smat.set_shader_parameter("window_tex", load(tex_path))
 	pane.material_override = smat
