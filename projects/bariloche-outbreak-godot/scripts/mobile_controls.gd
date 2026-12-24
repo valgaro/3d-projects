@@ -12,7 +12,7 @@ signal pause_pressed
 
 const DIR := "res://assets/ui/mobile/"
 # name -> [anchor ("bl","br","tr"), offset from corner (center, in units of base size), size scale, hold?]
-var held := {"up": false, "down": false, "left": false, "right": false, "sprint": false, "aim": false}
+var held := {"sprint": false, "aim": false}
 var touch_enabled := false
 var _btns: Dictionary = {}      # name -> TextureRect
 var _fingers: Dictionary = {}   # finger index -> button name
@@ -20,24 +20,27 @@ var _root: Control
 var _want_visible := false
 
 const LAYOUT := {
-	"up":      ["bl", Vector2(1.55, 2.95), 1.0],
-	"down":    ["bl", Vector2(1.55, 0.95), 1.0],
-	"left":    ["bl", Vector2(0.55, 1.95), 1.0],
-	"right":   ["bl", Vector2(2.55, 1.95), 1.0],
-	"sprint":  ["bl", Vector2(3.75, 0.85), 0.85],
+	"sprint":  ["bl", Vector2(0.8, 0.85), 0.85],
 	"fire":    ["br", Vector2(1.2, 1.25), 1.35],
 	"act":     ["br", Vector2(2.95, 0.85), 1.0],
 	"aim":     ["br", Vector2(0.75, 3.05), 1.0],
 	"shove":   ["br", Vector2(2.55, 2.35), 0.9],
 	"reload":  ["br", Vector2(3.95, 1.85), 0.85],
-	"turn180": ["bl", Vector2(3.9, 2.2), 0.85],
+	"turn180": ["bl", Vector2(0.8, 1.95), 0.85],
 	"case":    ["tr", Vector2(1.95, 0.8), 0.8],
 	"pause":   ["tr", Vector2(0.85, 0.8), 0.8],
 }
-const TEX := {"up": "btn_up", "down": "btn_down", "left": "btn_left", "right": "btn_right",
-	"sprint": "btn_sprint", "fire": "btn_fire", "act": "btn_act", "aim": "btn_aim", "shove": "btn_shove",
+const TEX := {"sprint": "btn_sprint", "fire": "btn_fire", "act": "btn_act", "aim": "btn_aim", "shove": "btn_shove",
 	"reload": "btn_reload", "turn180": "btn_turn180", "case": "btn_case", "pause": "btn_pause"}
-const HOLD := ["up", "down", "left", "right", "sprint", "aim"]
+const HOLD := ["sprint", "aim"]
+const JOY_RADIUS_U := 1.0
+
+var axis := Vector2.ZERO  # x: turn (-1..1), y: forward (+1 = forward)
+var _joy_finger := -1
+var _joy_center := Vector2.ZERO
+var _joy_base: TextureRect
+var _joy_knob: TextureRect
+var _u := 80.0
 
 func _ready() -> void:
 	layer = 5
@@ -54,6 +57,18 @@ func _ready() -> void:
 		tr.modulate = Color(1, 1, 1, 0.72)
 		_root.add_child(tr)
 		_btns[n] = tr
+	_joy_base = TextureRect.new()
+	_joy_knob = TextureRect.new()
+	_joy_base.texture = load(DIR + "joy_base.png")
+	_joy_knob.texture = load(DIR + "joy_knob.png")
+	for j in [_joy_base, _joy_knob]:
+		j.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		j.stretch_mode = TextureRect.STRETCH_SCALE
+		j.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		j.visible = false
+		_root.add_child(j)
+	_joy_base.modulate.a = 0.6
+	_joy_knob.modulate.a = 0.9
 	get_viewport().size_changed.connect(_layout)
 	touch_enabled = DisplayServer.is_touchscreen_available()
 	_layout()
@@ -71,6 +86,11 @@ func _apply_visibility() -> void:
 
 func release_all() -> void:
 	_fingers.clear()
+	_joy_finger = -1
+	axis = Vector2.ZERO
+	if _joy_base:
+		_joy_base.visible = false
+		_joy_knob.visible = false
 	for k in held.keys():
 		held[k] = false
 	for n in _btns:
@@ -81,6 +101,7 @@ func _layout() -> void:
 		return
 	var vs := get_viewport().get_visible_rect().size
 	var u: float = clampf(minf(vs.x, vs.y) / 7.0, 56.0, 120.0)
+	_u = u
 	for n in LAYOUT.keys():
 		var d: Array = LAYOUT[n]
 		var sz: float = u * float(d[2])
@@ -148,9 +169,22 @@ func _input(event: InputEvent) -> void:
 			if n != "":
 				_press(n, event.index)
 				get_viewport().set_input_as_handled()
+			elif _joy_finger == -1 and event.position.x < get_viewport().get_visible_rect().size.x * 0.5:
+				_joy_finger = event.index
+				_joy_center = event.position
+				_joy_set(event.position)
+				get_viewport().set_input_as_handled()
 		else:
+			if event.index == _joy_finger:
+				_joy_finger = -1
+				axis = Vector2.ZERO
+				_joy_base.visible = false
+				_joy_knob.visible = false
 			_release(event.index)
 	elif event is InputEventScreenDrag:
+		if event.index == _joy_finger:
+			_joy_set(event.position)
+			return
 		# slide between D-pad buttons
 		if _fingers.has(event.index):
 			var cur: String = _fingers[event.index]
@@ -158,3 +192,21 @@ func _input(event: InputEvent) -> void:
 			if n != cur and HOLD.has(cur) and n != "" and HOLD.has(n):
 				_release(event.index)
 				_press(n, event.index)
+
+
+func _joy_set(p: Vector2) -> void:
+	var rad := _u * 1.1
+	var off := p - _joy_center
+	if off.length() > rad:
+		off = off.normalized() * rad
+	var v := off / rad
+	# dead zone, then clamp
+	axis = Vector2.ZERO if v.length() < 0.18 else Vector2(v.x, -v.y)
+	var bs := rad * 2.0
+	_joy_base.size = Vector2(bs, bs)
+	_joy_base.position = _joy_center - _joy_base.size * 0.5
+	var ks := rad * 0.9
+	_joy_knob.size = Vector2(ks, ks)
+	_joy_knob.position = _joy_center + off - _joy_knob.size * 0.5
+	_joy_base.visible = true
+	_joy_knob.visible = true

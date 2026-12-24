@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cgf706lx5s6xb"
-path="res://.godot/imported/btn_up.png-240dfcf1fc9f14e522d8941e40ab6f81.ctex"
+uid="uid://ba3rrexuejpke"
+path="res://.godot/imported/joy_knob.png-07c3a2d39b239b0b62ba6000c5f6ef71.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/ui/mobile/btn_up.png"
-dest_files=["res://.godot/imported/btn_up.png-240dfcf1fc9f14e522d8941e40ab6f81.ctex"]
+source_file="res://assets/ui/mobile/joy_knob.png"
+dest_files=["res://.godot/imported/joy_knob.png-07c3a2d39b239b0b62ba6000c5f6ef71.ctex"]
 
 [params]
 

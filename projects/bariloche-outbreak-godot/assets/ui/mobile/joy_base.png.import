@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dkwpn7uplwn7x"
-path="res://.godot/imported/btn_down.png-48c8d1080521a52a9eae1ca854fc435d.ctex"
+uid="uid://dkemyxgk16bb1"
+path="res://.godot/imported/joy_base.png-acc6e838bbdbc86102588d18d0b2eb8f.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/ui/mobile/btn_down.png"
-dest_files=["res://.godot/imported/btn_down.png-48c8d1080521a52a9eae1ca854fc435d.ctex"]
+source_file="res://assets/ui/mobile/joy_base.png"
+dest_files=["res://.godot/imported/joy_base.png-acc6e838bbdbc86102588d18d0b2eb8f.ctex"]
 
 [params]
 

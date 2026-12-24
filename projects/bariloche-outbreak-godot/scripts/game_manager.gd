@@ -278,10 +278,8 @@ func _physics_process(delta: float) -> void:
 	if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
 		fwd_input -= 1.0
 	if mobile:
-		if mobile.held["left"]: turn_input -= 1.0
-		if mobile.held["right"]: turn_input += 1.0
-		if mobile.held["up"]: fwd_input += 1.0
-		if mobile.held["down"]: fwd_input -= 1.0
+		turn_input += mobile.axis.x
+		fwd_input += mobile.axis.y
 		turn_input = clampf(turn_input, -1.0, 1.0)
 		fwd_input = clampf(fwd_input, -1.0, 1.0)
 	var run_held: bool = Input.is_key_pressed(KEY_SHIFT) or (mobile != null and mobile.held["sprint"])
