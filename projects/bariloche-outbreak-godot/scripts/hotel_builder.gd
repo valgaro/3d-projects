@@ -123,12 +123,12 @@ func _build_room(parent: Node3D, room_id: String, def: Dictionary) -> void:
 	# Ceiling
 	_add_visual_box(parent, "Ceiling", c + Vector3(0, s.y + 0.08, 0), Vector3(s.x + 0.4, 0.16, s.z + 0.4), _ceil_mat)
 
-	# Perimeter walls (with colliders)
+	# Perimeter walls (with colliders) — centered at s * 0.5 matching world.ts
 	var wt := 0.25
-	_add_static_box(parent, "WallNorth", c + Vector3(0, s.y * 0.5, -s.z * 0.5 - wt * 0.5), Vector3(s.x + wt * 2, s.y, wt), _wall_mat)
-	_add_static_box(parent, "WallSouth", c + Vector3(0, s.y * 0.5, s.z * 0.5 + wt * 0.5), Vector3(s.x + wt * 2, s.y, wt), _wall_mat)
-	_add_static_box(parent, "WallWest", c + Vector3(-s.x * 0.5 - wt * 0.5, s.y * 0.5, 0), Vector3(wt, s.y, s.z), _wall_mat)
-	_add_static_box(parent, "WallEast", c + Vector3(s.x * 0.5 + wt * 0.5, s.y * 0.5, 0), Vector3(wt, s.y, s.z), _wall_mat)
+	_add_static_box(parent, "WallNorth", c + Vector3(0, s.y * 0.5, -s.z * 0.5), Vector3(s.x, s.y, wt), _wall_mat)
+	_add_static_box(parent, "WallSouth", c + Vector3(0, s.y * 0.5, s.z * 0.5), Vector3(s.x, s.y, wt), _wall_mat)
+	_add_static_box(parent, "WallWest", c + Vector3(-s.x * 0.5, s.y * 0.5, 0), Vector3(wt, s.y, s.z), _wall_mat)
+	_add_static_box(parent, "WallEast", c + Vector3(s.x * 0.5, s.y * 0.5, 0), Vector3(wt, s.y, s.z), _wall_mat)
 
 	# Subtle ambient room fill light
 	var fill := OmniLight3D.new()
@@ -232,7 +232,12 @@ func _build_doors() -> void:
 		if props_root != null:
 			var tmpl := props_root.get_node_or_null("HotelDoor")
 			if tmpl != null:
-				holder.add_child(tmpl.duplicate())
+				var door_clone := tmpl.duplicate() as Node3D
+				# hotel_props.glb stores HotelDoor at catalog offset (32, 0, 0) — zero it out!
+				door_clone.position = Vector3.ZERO
+				door_clone.rotation = Vector3.ZERO
+				door_clone.scale = Vector3.ONE
+				holder.add_child(door_clone)
 		else:
 			_add_visual_box(holder, "DoorSlab", Vector3(0, 1.15, 0), Vector3(1.1, 2.3, 0.1), _trim_mat)
 		parent.add_child(holder)
