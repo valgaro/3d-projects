@@ -18,6 +18,7 @@ var inv: InventorySystem
 
 var zombies: Array[ZombieController] = []
 var screen := "title"
+var mobile: MobileControls
 var current_room := "lobby"
 var lang := "en"
 var pro_mode := false
@@ -68,6 +69,16 @@ func _ready() -> void:
 	ui.name = "UIManager"
 	add_child(ui)
 	_connect_ui()
+	mobile = MobileControls.new()
+	mobile.name = "MobileControls"
+	add_child(mobile)
+	mobile.fire_pressed.connect(func(): _touch_action("fire"))
+	mobile.act_pressed.connect(func(): _touch_action("act"))
+	mobile.reload_pressed.connect(func(): _touch_action("reload"))
+	mobile.shove_pressed.connect(func(): _touch_action("shove"))
+	mobile.turn180_pressed.connect(func(): if screen == "playing": player.trigger_quick_turn())
+	mobile.case_pressed.connect(_toggle_inventory)
+	mobile.pause_pressed.connect(_toggle_pause)
 	ui.update_settings(lang, pro_mode, audio.is_muted)
 	ui.show_screen("title", FileAccess.file_exists(CHECKPOINT_PATH))
 
@@ -174,12 +185,30 @@ func _spawn_zombies() -> void:
 
 func _set_screen(s: String) -> void:
 	screen = s
+	if mobile:
+		mobile.set_active(s == "playing")
 	ui.show_screen(s, FileAccess.file_exists(CHECKPOINT_PATH))
 	if s == "inventory":
 		ui.refresh_inventory(inv.items)
 
 
+func _touch_action(a: String) -> void:
+	audio.unlock_web_audio()
+	if screen != "playing":
+		return
+	if player.is_grabbed:
+		_escape_grab()
+		return
+	match a:
+		"fire": _fire_pistol()
+		"act": _interact()
+		"reload": _reload()
+		"shove": _try_shove()
+
+
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch and event.pressed:
+		audio.unlock_web_audio()
 	if event is InputEventKey and event.pressed and not event.echo:
 		audio.unlock_web_audio()
 		var kc: int = event.keycode
@@ -220,6 +249,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				_reload()
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		audio.unlock_web_audio()
+		if mobile and mobile.touch_enabled:
+			return  # touch devices fire via the on-screen button only
 		if screen == "playing":
 			if player.is_grabbed:
 				_escape_grab()
@@ -246,8 +277,15 @@ func _physics_process(delta: float) -> void:
 		fwd_input += 1.0
 	if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
 		fwd_input -= 1.0
-	var run_held := Input.is_key_pressed(KEY_SHIFT)
-	var aiming := Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) or Input.is_key_pressed(KEY_J)
+	if mobile:
+		if mobile.held["left"]: turn_input -= 1.0
+		if mobile.held["right"]: turn_input += 1.0
+		if mobile.held["up"]: fwd_input += 1.0
+		if mobile.held["down"]: fwd_input -= 1.0
+		turn_input = clampf(turn_input, -1.0, 1.0)
+		fwd_input = clampf(fwd_input, -1.0, 1.0)
+	var run_held: bool = Input.is_key_pressed(KEY_SHIFT) or (mobile != null and mobile.held["sprint"])
+	var aiming: bool = Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) or Input.is_key_pressed(KEY_J) or (mobile != null and mobile.held["aim"])
 
 	var lock_pos: Variant = null
 	if aiming and absf(turn_input) < 0.08:
