@@ -71,11 +71,11 @@ func _ready() -> void:
 
 	flashlight_spot = SpotLight3D.new()
 	flashlight_spot.position = Vector3(0.18, 1.38, -0.25)
-	flashlight_spot.light_color = Color(0.95, 0.96, 1.0)
-	flashlight_spot.light_energy = 3.2
-	flashlight_spot.spot_range = 16.0
-	flashlight_spot.spot_angle = 32.0
-	flashlight_spot.spot_attenuation = 1.15
+	flashlight_spot.light_color = Color.html("#fff2d2")
+	flashlight_spot.light_energy = 5.4
+	flashlight_spot.spot_range = 21.0
+	flashlight_spot.spot_angle = 36.0
+	flashlight_spot.spot_attenuation = 1.25
 	flashlight_spot.shadow_enabled = true
 	add_child(flashlight_spot)
 

@@ -86,15 +86,30 @@ func _setup_environment() -> void:
 	_world_env = WorldEnvironment.new()
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.03, 0.04, 0.07)
+	env.background_color = Color.html("#060810")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.24, 0.28, 0.36)
-	env.ambient_light_energy = 0.72
+	env.ambient_light_color = Color.html("#4c6e96")
+	env.ambient_light_energy = 0.18
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = 1.05
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.06, 0.08, 0.12)
-	env.fog_density = 0.026
+	env.fog_light_color = Color.html("#060810")
+	env.fog_density = 0.044
+	env.glow_enabled = true
+	env.glow_intensity = 0.45
+	env.glow_strength = 0.75
+	env.glow_bloom = 0.12
+	env.glow_hdr_threshold = 1.05
 	_world_env.environment = env
 	add_child(_world_env)
+
+	# Cool Patagonian moonlight rim light matching world.ts dirLight (0x7cb2ea)
+	var moon := DirectionalLight3D.new()
+	moon.name = "MoonlightRim"
+	moon.light_color = Color.html("#7cb2ea")
+	moon.light_energy = 0.36
+	moon.rotation_degrees = Vector3(-42.0, 28.0, 0.0)
+	add_child(moon)
 
 
 func _connect_ui() -> void:

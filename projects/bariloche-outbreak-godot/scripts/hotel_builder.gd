@@ -13,6 +13,11 @@ var pickup_highlights: Dictionary = {} # pickup_id -> MeshInstance3D
 var diary_nodes: Dictionary = {} # diary_id -> Node3D
 var door_nodes: Dictionary = {} # door_id -> Node3D
 var fireplace_lights: Array[OmniLight3D] = []
+var fireplace_light_rooms: Array[String] = []
+var fire_flames: Array[Node3D] = []
+var sconce_lights: Array[OmniLight3D] = []
+var sconce_light_rooms: Array[String] = []
+var lantern_light: OmniLight3D = null
 var room_groups: Dictionary = {} # room_id -> Node3D
 var desk_mate_node: Node3D = null
 var desk_termo_node: Node3D = null
@@ -52,10 +57,40 @@ func build_all() -> void:
 
 func _process(delta: float) -> void:
 	_fire_time += delta
+	# Animate hearth firelight & flames (bright lively fire in Lobby, dying embers in Study)
 	for i in range(fireplace_lights.size()):
 		var l := fireplace_lights[i]
-		if l != null:
-			l.light_energy = 2.6 + sin(_fire_time * 7.3 + float(i) * 1.9) * 0.35 + sin(_fire_time * 13.7 + float(i)) * 0.15
+		if l == null:
+			continue
+		var rid := fireplace_light_rooms[i] if i < fireplace_light_rooms.size() else "lobby"
+		var base_e := 1.65 if rid == "study" else 4.2
+		var flick := sin(_fire_time * 7.3 + float(i) * 1.9) * 0.45 + sin(_fire_time * 13.7 + float(i)) * 0.22 + sin(_fire_time * 23.1) * 0.12
+		l.light_energy = maxf(0.4, base_e + flick * (0.45 if rid == "study" else 1.0))
+
+	for i in range(fire_flames.size()):
+		var fl := fire_flames[i]
+		if fl != null:
+			var sc_y := 0.85 + absf(sin(_fire_time * 8.5 + float(i) * 1.7)) * 0.42
+			fl.scale = Vector3(1.0 + sin(_fire_time * 6.2 + float(i)) * 0.08, sc_y, 1.0)
+
+	# Animate wall sconces (subtle warm flutter, creepy generator brownout flicker in East Gallery)
+	for i in range(sconce_lights.size()):
+		var sl := sconce_lights[i]
+		if sl == null:
+			continue
+		var rid := sconce_light_rooms[i] if i < sconce_light_rooms.size() else "lobby"
+		if rid == "east_gallery":
+			var dip := 1.0
+			var cycle := fmod(_fire_time * 1.3 + float(i) * 0.7, 5.2)
+			if cycle > 3.6 and cycle < 4.35:
+				dip = 0.22 + 0.38 * absf(sin(_fire_time * 31.0 + float(i)))
+			sl.light_energy = 2.4 * dip
+		else:
+			sl.light_energy = 2.55 + sin(_fire_time * 6.8 + float(i) * 2.1) * 0.18
+
+	# Animate Reception Desk kerosene emergency lantern
+	if lantern_light != null:
+		lantern_light.light_energy = 1.85 + sin(_fire_time * 5.6) * 0.14 + sin(_fire_time * 12.3) * 0.06
 
 
 func _init_materials() -> void:
@@ -131,13 +166,13 @@ func _build_room(parent: Node3D, room_id: String, def: Dictionary) -> void:
 	_add_static_box(parent, "WallWest", c + Vector3(-s.x * 0.5, s.y * 0.5, 0), Vector3(wt, s.y, s.z), _wall_mat)
 	_add_static_box(parent, "WallEast", c + Vector3(s.x * 0.5, s.y * 0.5, 0), Vector3(wt, s.y, s.z), _wall_mat)
 
-	# Subtle ambient room fill light
+	# Minimal cool moonlight bounce only — lamps, fire, and flashlight drive real illumination
 	var fill := OmniLight3D.new()
-	fill.position = c + Vector3(0, s.y - 0.6, 0)
-	fill.light_color = Color(0.76, 0.80, 0.92) if room_id == "east_gallery" else Color(1.0, 0.83, 0.64)
-	fill.light_energy = 1.25 if room_id == "lobby" else 0.95
-	fill.omni_range = max(s.x, s.z) * 1.15
-	fill.omni_attenuation = 1.15
+	fill.position = c + Vector3(0, s.y - 0.55, 0)
+	fill.light_color = Color(0.32, 0.45, 0.65)
+	fill.light_energy = 0.22 if room_id == "lobby" else 0.14
+	fill.omni_range = maxf(s.x, s.z) * 0.95
+	fill.omni_attenuation = 1.6
 	parent.add_child(fill)
 
 	# Props from hotel_props.glb
@@ -157,7 +192,6 @@ func _build_room(parent: Node3D, room_id: String, def: Dictionary) -> void:
 				clone.rotation.y = rot_y
 				clone.scale = Vector3.ONE * sc
 				parent.add_child(clone)
-				# Grab references to the existing MateSet & ThermosFlask on the lobby desk
 				if room_id == "lobby" and prop_name == "ReceptionDesk":
 					var mate_set := clone.get_node_or_null("MateSet") as Node3D
 					if mate_set != null:
@@ -166,21 +200,39 @@ func _build_room(parent: Node3D, room_id: String, def: Dictionary) -> void:
 						if thermos != null:
 							desk_termo_node = thermos
 
-		# Fireplace glowing embers & warm point light
+		# Fireplace: real dynamic orange-red firelight with shadows + animated flame cones
 		if prop_name == "Fireplace":
+			var is_dying := (room_id == "study")
+			var f_offset := Vector3(0.55 if rot_y > 0 else -0.55, 0.78, 0)
+			if absf(rot_y) < 0.2:
+				f_offset = Vector3(0, 0.78, 0.55)
 			var f_light := OmniLight3D.new()
-			f_light.position = p_pos + Vector3(0.55 if rot_y > 0 else -0.55, 0.72, 0)
-			if abs(rot_y) < 0.2:
-				f_light.position = p_pos + Vector3(0, 0.72, 0.55)
-			f_light.light_color = Color(1.0, 0.48, 0.16)
-			f_light.light_energy = 2.8
-			f_light.omni_range = 7.5
-			f_light.omni_attenuation = 1.25
+			f_light.position = p_pos + f_offset
+			f_light.light_color = Color(1.0, 0.30, 0.09) if is_dying else Color(1.0, 0.43, 0.12)
+			f_light.light_energy = 1.65 if is_dying else 4.2
+			f_light.omni_range = 8.5 if is_dying else 14.5
+			f_light.omni_attenuation = 1.35
+			f_light.shadow_enabled = true
 			parent.add_child(f_light)
 			fireplace_lights.append(f_light)
+			fireplace_light_rooms.append(room_id)
 
-			var ember := _add_visual_box(parent, "Embers", f_light.position + Vector3(0, -0.35, 0), Vector3(0.55, 0.22, 0.35), _make_emissive(Color(1.0, 0.36, 0.06), 3.0))
+			var ember := _add_visual_box(parent, "Embers", f_light.position + Vector3(0, -0.40, 0), Vector3(0.58, 0.18, 0.36), _make_emissive(Color(1.0, 0.28, 0.04), 1.8 if is_dying else 3.8))
 			ember.name = "FireplaceEmbers_" + room_id
+
+			# Layered animated flame cones inside hearth
+			var flame_count := 2 if is_dying else 4
+			for fi in range(flame_count):
+				var flame := MeshInstance3D.new()
+				var fc := CylinderMesh.new()
+				fc.top_radius = 0.01
+				fc.bottom_radius = 0.09 + float(fi % 2) * 0.03
+				fc.height = 0.30 if is_dying else 0.52
+				flame.mesh = fc
+				flame.material_override = _make_emissive(Color(1.0, 0.52, 0.10) if fi % 2 == 0 else Color(1.0, 0.76, 0.22), 2.8 if is_dying else 4.8)
+				flame.position = f_light.position + Vector3((float(fi) - 1.5) * 0.09, -0.22, (float(fi % 2) - 0.5) * 0.08)
+				parent.add_child(flame)
+				fire_flames.append(flame)
 
 		# Optional AABB collider
 		if p.has("collider"):
@@ -196,7 +248,7 @@ func _build_room(parent: Node3D, room_id: String, def: Dictionary) -> void:
 			sb.add_child(cs)
 			parent.add_child(sb)
 
-	# Wall sconces
+	# Wall sconces: warm glowing amber practical lamps casting real pools of light
 	var sconces: Array = def.get("sconces", [])
 	for sc_var in sconces:
 		var sc_def: Dictionary = sc_var
@@ -210,11 +262,24 @@ func _build_room(parent: Node3D, room_id: String, def: Dictionary) -> void:
 				cl.rotation.y = sr
 				parent.add_child(cl)
 		var sl := OmniLight3D.new()
-		sl.position = sp + Vector3(0, 0.1, 0).rotated(Vector3.UP, sr) + Vector3(0, 0, 0.35).rotated(Vector3.UP, sr)
-		sl.light_color = Color(1.0, 0.72, 0.38)
-		sl.light_energy = 1.1
-		sl.omni_range = 6.2
+		sl.position = sp + Vector3(0, 0.12, 0).rotated(Vector3.UP, sr) + Vector3(0, 0, 0.42).rotated(Vector3.UP, sr)
+		sl.light_color = Color(1.0, 0.58, 0.24)
+		sl.light_energy = 2.55
+		sl.omni_range = 11.5
+		sl.omni_attenuation = 1.45
+		sl.shadow_enabled = (room_id == "lobby")
 		parent.add_child(sl)
+		sconce_lights.append(sl)
+		sconce_light_rooms.append(room_id)
+		# Glowing bulb shade core
+		var bulb := MeshInstance3D.new()
+		var bs := SphereMesh.new()
+		bs.radius = 0.075
+		bs.height = 0.15
+		bulb.mesh = bs
+		bulb.material_override = _make_emissive(Color(1.0, 0.72, 0.34), 3.6)
+		bulb.position = sp + Vector3(0, 0.12, 0.10).rotated(Vector3.UP, sr)
+		parent.add_child(bulb)
 
 
 func _build_doors() -> void:
@@ -687,11 +752,14 @@ func _build_story_props() -> void:
 	lg.position.y = 0.16
 	lantern.add_child(lg)
 	var l_light := OmniLight3D.new()
-	l_light.position = Vector3(0, 0.22, 0)
-	l_light.light_color = Color(1.0, 0.68, 0.28)
-	l_light.light_energy = 1.1
-	l_light.omni_range = 3.8
+	l_light.position = Vector3(0, 0.24, 0)
+	l_light.light_color = Color(1.0, 0.64, 0.24)
+	l_light.light_energy = 1.85
+	l_light.omni_range = 5.6
+	l_light.omni_attenuation = 1.4
+	l_light.shadow_enabled = true
 	lantern.add_child(l_light)
+	lantern_light = l_light
 	lobby.add_child(lantern)
 
 	# 10. Vintage 1950s AM Tabletop Radio at LOBBY_RADIO_POS (-1.48, 1.15, -3.64)
