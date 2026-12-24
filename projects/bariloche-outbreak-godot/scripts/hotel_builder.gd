@@ -765,11 +765,143 @@ func _build_story_props() -> void:
 	# 10. Vintage 1950s AM Tabletop Radio at LOBBY_RADIO_POS (-1.48, 1.15, -3.64)
 	var r_arr: Array = DataLoader.hotel.get("lobbyRadioPos", [-1.48, 1.15, -3.64])
 	var radio := Node3D.new()
+	radio.name = "ReceptionVintageRadio"
 	radio.position = Vector3(float(r_arr[0]), float(r_arr[1]), float(r_arr[2]))
 	radio.rotation.y = 0.28
+
+	var bakelite := StandardMaterial3D.new()
+	bakelite.albedo_color = Color(0.10, 0.07, 0.055)
+	bakelite.roughness = 0.36
+	bakelite.metallic = 0.14
+
+	var chrome := StandardMaterial3D.new()
+	chrome.albedo_color = Color(0.84, 0.86, 0.89)
+	chrome.roughness = 0.22
+	chrome.metallic = 0.88
+
 	_add_visual_box(radio, "Base", Vector3(0, 0.013, 0), Vector3(0.47, 0.026, 0.24), dark_wood)
 	_add_visual_box(radio, "Body", Vector3(0, 0.152, 0), Vector3(0.44, 0.255, 0.22), walnut)
-	_add_visual_box(radio, "Dial", Vector3(0.112, 0.194, 0.116), Vector3(0.148, 0.088, 0.012), _make_emissive(Color(1.0, 0.65, 0.22), 1.2))
+	_add_visual_box(radio, "TopLip", Vector3(0, 0.291, 0), Vector3(0.415, 0.024, 0.195), walnut)
+	_add_visual_box(radio, "FrontBezel", Vector3(0, 0.155, 0.107), Vector3(0.395, 0.21, 0.014), bakelite)
+
+	# Woven speaker grille texture (128x96)
+	var grille_img := Image.create(128, 96, false, Image.FORMAT_RGBA8)
+	grille_img.fill(Color(0.24, 0.18, 0.11))
+	for gy in range(0, 96, 4):
+		for gx in range(128):
+			grille_img.set_pixel(gx, gy, Color(0.36, 0.27, 0.18))
+			if gy + 1 < 96:
+				grille_img.set_pixel(gx, gy + 1, Color(0.36, 0.27, 0.18))
+	for gx in range(0, 128, 6):
+		for gy in range(96):
+			grille_img.set_pixel(gx, gy, Color(0.17, 0.12, 0.07))
+			if gx + 1 < 128:
+				grille_img.set_pixel(gx + 1, gy, Color(0.17, 0.12, 0.07))
+	var grille_mat := StandardMaterial3D.new()
+	grille_mat.albedo_texture = ImageTexture.create_from_image(grille_img)
+	grille_mat.roughness = 0.9
+	grille_mat.metallic = 0.05
+	_add_visual_box(radio, "SpeakerGrille", Vector3(-0.082, 0.156, 0.115), Vector3(0.20, 0.165, 0.004), grille_mat)
+	for si in range(-2, 3):
+		_add_visual_box(radio, "Slat_%d" % si, Vector3(-0.082, 0.156 + float(si) * 0.032, 0.118), Vector3(0.205, 0.008, 0.009), brass)
+
+	# Glowing amber AM tuning dial texture (160x80)
+	var dial_img := Image.create(160, 80, false, Image.FORMAT_RGBA8)
+	for dx in range(160):
+		var u := float(dx) / 159.0
+		var col := Color(0.78, 0.45, 0.11).lerp(Color(0.96, 0.72, 0.34), 1.0 - absf(u * 2.0 - 1.0))
+		for dy in range(80):
+			if dx < 5 or dx > 154 or dy < 5 or dy > 74:
+				dial_img.set_pixel(dx, dy, Color(0.20, 0.11, 0.04))
+			elif dy >= 44 and dy <= 45 and dx >= 14 and dx <= 146:
+				dial_img.set_pixel(dx, dy, Color(0.18, 0.09, 0.03))
+			elif dx >= 92 and dx <= 94 and dy >= 12 and dy <= 68:
+				dial_img.set_pixel(dx, dy, Color(0.73, 0.11, 0.11))
+			else:
+				dial_img.set_pixel(dx, dy, col)
+	for tx in range(18, 143, 12):
+		var tall := 14 if ((tx - 18) % 24 == 0) else 8
+		for ty in range(44 - tall, 44):
+			dial_img.set_pixel(tx, ty, Color(0.18, 0.09, 0.03))
+			dial_img.set_pixel(tx + 1, ty, Color(0.18, 0.09, 0.03))
+	var dial_tex := ImageTexture.create_from_image(dial_img)
+	var dial_mat := StandardMaterial3D.new()
+	dial_mat.albedo_texture = dial_tex
+	dial_mat.emission_enabled = true
+	dial_mat.emission = Color(1.0, 0.62, 0.22)
+	dial_mat.emission_texture = dial_tex
+	dial_mat.emission_energy_multiplier = 1.35
+	dial_mat.roughness = 0.22
+	_add_visual_box(radio, "DialWindow", Vector3(0.112, 0.194, 0.116), Vector3(0.148, 0.088, 0.008), dial_mat)
+	_add_visual_box(radio, "DialFrameTop", Vector3(0.112, 0.240, 0.118), Vector3(0.156, 0.008, 0.010), brass)
+	_add_visual_box(radio, "DialFrameBot", Vector3(0.112, 0.148, 0.118), Vector3(0.156, 0.008, 0.010), brass)
+
+	# Tuning knobs + brass center caps
+	for kx in [0.068, 0.152]:
+		var knob := MeshInstance3D.new()
+		var km := CylinderMesh.new()
+		km.top_radius = 0.022
+		km.bottom_radius = 0.024
+		km.height = 0.024
+		km.radial_segments = 14
+		knob.mesh = km
+		knob.material_override = bakelite
+		knob.rotation.x = PI * 0.5
+		knob.position = Vector3(float(kx), 0.092, 0.120)
+		radio.add_child(knob)
+		var cap := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.010
+		cm.bottom_radius = 0.010
+		cm.height = 0.027
+		cm.radial_segments = 10
+		cap.mesh = cm
+		cap.material_override = brass
+		cap.rotation.x = PI * 0.5
+		cap.position = Vector3(float(kx), 0.092, 0.121)
+		radio.add_child(cap)
+
+	# Pilot lamp
+	var pilot := MeshInstance3D.new()
+	var pm := SphereMesh.new()
+	pm.radius = 0.007
+	pm.height = 0.014
+	pilot.mesh = pm
+	pilot.material_override = _make_emissive(Color(1.0, 0.67, 0.23), 2.2)
+	pilot.position = Vector3(0.110, 0.092, 0.119)
+	radio.add_child(pilot)
+
+	# Angled chrome telescoping antenna + tip
+	var ant := MeshInstance3D.new()
+	var am := CylinderMesh.new()
+	am.top_radius = 0.003
+	am.bottom_radius = 0.005
+	am.height = 0.36
+	am.radial_segments = 8
+	ant.mesh = am
+	ant.material_override = chrome
+	ant.position = Vector3(-0.175, 0.44, -0.075)
+	ant.rotation.z = 0.16
+	ant.rotation.x = -0.10
+	radio.add_child(ant)
+	var ant_tip := MeshInstance3D.new()
+	var atm := SphereMesh.new()
+	atm.radius = 0.008
+	atm.height = 0.016
+	ant_tip.mesh = atm
+	ant_tip.material_override = chrome
+	ant_tip.position = Vector3(-0.204, 0.615, -0.093)
+	radio.add_child(ant_tip)
+
+	# Subtle warm glow on the desk right in front of the radio dial
+	var dial_light := OmniLight3D.new()
+	dial_light.position = Vector3(0.08, 0.19, 0.22)
+	dial_light.light_color = Color(1.0, 0.64, 0.24)
+	dial_light.light_energy = 0.48
+	dial_light.omni_range = 1.6
+	dial_light.omni_attenuation = 1.6
+	radio.add_child(dial_light)
+
 	lobby.add_child(radio)
 
 	# 11. Scattered loose papers on Lobby floor

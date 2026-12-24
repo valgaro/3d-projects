@@ -225,16 +225,16 @@
         {
           "id": "west_east_end",
           "pos": [
-            -15.75,
-            3.15,
-            2.35
+            -15.3,
+            2.75,
+            2.95
           ],
           "lookAt": [
-            -24,
+            -19.0,
             1.05,
-            -0.8
+            0.0
           ],
-          "fov": 56,
+          "fov": 64,
           "zone": [
             -23.4,
             -14.5,
@@ -245,16 +245,16 @@
         {
           "id": "west_far_end",
           "pos": [
-            -28.25,
-            3.15,
-            -2.25
+            -28.65,
+            2.85,
+            2.75
           ],
           "lookAt": [
-            -19.4,
+            -23.4,
             1.05,
-            0.2
+            -0.85
           ],
-          "fov": 56,
+          "fov": 60,
           "zone": [
             -29.5,
             -23.4,
@@ -517,16 +517,16 @@
         {
           "id": "east_west_end",
           "pos": [
-            16,
-            3.25,
-            2.75
+            15.3,
+            2.75,
+            3.25
           ],
           "lookAt": [
-            24.2,
+            19.0,
             1.05,
-            -1.05
+            0.0
           ],
-          "fov": 56,
+          "fov": 64,
           "zone": [
             14.5,
             22,
@@ -537,16 +537,16 @@
         {
           "id": "east_far_end",
           "pos": [
-            28.1,
-            3.25,
-            2.65
+            28.45,
+            2.9,
+            3.15
           ],
           "lookAt": [
-            19.4,
+            23.2,
             1.05,
-            -0.25
+            -0.85
           ],
-          "fov": 56,
+          "fov": 60,
           "zone": [
             22,
             29.5,
@@ -632,7 +632,7 @@
     },
     "study": {
       "id": "study",
-      "title": "Manager’s Study",
+      "title": "Manager\u2019s Study",
       "center": [
         22,
         0,
@@ -949,9 +949,9 @@
         -16.3
       ],
       "targetYaw": 3.141592653589793,
-      "label": "Manager’s Study",
+      "label": "Manager\u2019s Study",
       "requiredKey": "study_key",
-      "lockedMessage": "The oak door is bolted shut. Engraved plaque reads \"ADMINISTRACIÓN\" — needs the Study Key."
+      "lockedMessage": "The oak door is bolted shut. Engraved plaque reads \"ADMINISTRACI\u00d3N\" \u2014 needs the Study Key."
     },
     {
       "id": "door_study_to_east",
@@ -1067,7 +1067,7 @@
         0.8,
         -20.2
       ],
-      "label": "Manager’s Study Key"
+      "label": "Manager\u2019s Study Key"
     },
     {
       "id": "pk_dining_ammo",
@@ -1215,12 +1215,12 @@
         -3.55
       ],
       "rotY": -0.22,
-      "title": "Hotel Nahuel Huapi — Night Ledger",
-      "author": "Mateo Quiroga — Night Concierge",
-      "dateLine": "14 July · 22:40 · Grand Reception",
+      "title": "Hotel Nahuel Huapi \u2014 Night Ledger",
+      "author": "Mateo Quiroga \u2014 Night Concierge",
+      "dateLine": "14 July \u00b7 22:40 \u00b7 Grand Reception",
       "body": [
         "The snowstorm has sealed the mountain road from Hotel Nahuel Huapi back towards San Carlos de Bariloche. Telephone lines snapped an hour ago, and the generator is already straining.",
-        "Three geologists from the Cerro Tronador ice-core survey checked in late tonight, hauling a frosted steel cylinder straight past reception. Room 204 coughed black slush onto the blotter while signing the register—his skin felt colder than the porch.",
+        "Three geologists from the Cerro Tronador ice-core survey checked in late tonight, hauling a frosted steel cylinder straight past reception. Room 204 coughed black slush onto the blotter while signing the register\u2014his skin felt colder than the porch.",
         "Director Belgrano ordered me not to call the clinic. Said the expedition paid double the winter tariff for discretion."
       ],
       "pickupComment": "An ice-core sample from Cerro Tronador... and the director of Hotel Nahuel Huapi hushed it up."
@@ -1236,12 +1236,12 @@
       ],
       "rotY": 0.45,
       "title": "Pinned Evacuation Notice",
-      "author": "Gendarmería Mountain Rescue — Copy #2",
-      "dateLine": "15 July · 03:40 · Main Entrance",
+      "author": "Gendarmer\u00eda Mountain Rescue \u2014 Copy #2",
+      "dateLine": "15 July \u00b7 03:40 \u00b7 Main Entrance",
       "body": [
         "EMERGENCY QUARANTINE DIRECTIVE: By order of Hotel Nahuel Huapi management, the Grand Courtyard Doors have been padlocked from the inside until the storm clears.",
         "Guests are instructed to remain in the Patagonian Dining Hall and avoid the lower cellar stair. Only the Director holds the Courtyard Master Key.",
-        "Written hastily in pencil along the margin: \"Don’t trust the bell. If anyone knocks from the cellar, do not open.\""
+        "Written hastily in pencil along the margin: \"Don\u2019t trust the bell. If anyone knocks from the cellar, do not open.\""
       ],
       "pickupComment": "They padlocked themselves inside Hotel Nahuel Huapi. No wonder radio contact cut out before dawn."
     },
@@ -1255,15 +1255,15 @@
         2.25
       ],
       "rotY": -0.55,
-      "title": "Housekeeping Slip — Wing B",
-      "author": "Elena Vargas — Head Housekeeper",
-      "dateLine": "15 July · 00:55 · West Timber Corridor",
+      "title": "Housekeeping Slip \u2014 Wing B",
+      "author": "Elena Vargas \u2014 Head Housekeeper",
+      "dateLine": "15 July \u00b7 00:55 \u00b7 West Timber Corridor",
       "body": [
-        "We locked the kitchen pantry after the sous-chef collapsed beside the stove. His fever broke backwards—his lips turned grey and his breath came out like cellar frost.",
-        "Twenty minutes later he stood back up without a pulse and lunged at young Tomás in the hallway. We shoved him into the dining wing, but half the guests from the late supper are already coughing the same dark mist.",
+        "We locked the kitchen pantry after the sous-chef collapsed beside the stove. His fever broke backwards\u2014his lips turned grey and his breath came out like cellar frost.",
+        "Twenty minutes later he stood back up without a pulse and lunged at young Tom\u00e1s in the hallway. We shoved him into the dining wing, but half the guests from the late supper are already coughing the same dark mist.",
         "If anyone reaches the corridor, stay clear of their reach. A firm shove buys a second; a blade buys your life."
       ],
-      "pickupComment": "Twenty minutes without a pulse, then right back on his feet. That explains what I’m facing."
+      "pickupComment": "Twenty minutes without a pulse, then right back on his feet. That explains what I\u2019m facing."
     },
     {
       "id": "diary_dining_botanist",
@@ -1276,10 +1276,10 @@
       ],
       "rotY": 0.18,
       "title": "Torn Expedition Field Notes",
-      "author": "Dr H. Lindholm — Glacial Botanist",
-      "dateLine": "15 July · 01:30 · Patagonian Dining Hall",
+      "author": "Dr H. Lindholm \u2014 Glacial Botanist",
+      "dateLine": "15 July \u00b7 01:30 \u00b7 Patagonian Dining Hall",
       "body": [
-        "The containment seal fractured during the descent from the glacier. Whatever ancient spore lay dormant inside the meltwater is thermophilic—Hotel Nahuel Huapi’s roaring fireplaces woke it in minutes.",
+        "The containment seal fractured during the descent from the glacier. Whatever ancient spore lay dormant inside the meltwater is thermophilic\u2014Hotel Nahuel Huapi\u2019s roaring fireplaces woke it in minutes.",
         "Once inhaled, it hijacks motor nerves while lowering core body temperature to preserve the host tissue. Sedatives have zero effect.",
         "Firearms can neutralise them, provided you aim steady and conserve ammunition. I am leaving this page beside Table 7; my fingers are already too numb to hold a pen."
       ],
@@ -1296,14 +1296,14 @@
       ],
       "rotY": 0.35,
       "title": "Security Shift Report",
-      "author": "Guard R. Méndez — Night Patrol",
-      "dateLine": "15 July · 02:15 · East Stairway Gallery",
+      "author": "Guard R. M\u00e9ndez \u2014 Night Patrol",
+      "dateLine": "15 July \u00b7 02:15 \u00b7 East Stairway Gallery",
       "body": [
         "Power is flickering across the east wing. Director Belgrano bolted himself inside the Administration Study with the Courtyard Master Key so no infected guest could wander down the mountain track towards Bariloche.",
         "Before sealing the oak door, he dropped the spare Study Key in the Patagonian Dining Hall during the panic. I tried to fetch it, but the concierge is no longer himself.",
         "My service revolver is dry. Leaving this log where the relief patrol will spot it."
       ],
-      "pickupComment": "Méndez held the line as long as he could. The director’s study is just down this gallery."
+      "pickupComment": "M\u00e9ndez held the line as long as he could. The director\u2019s study is just down this gallery."
     },
     {
       "id": "diary_study_manager",
@@ -1315,15 +1315,15 @@
         -20.1
       ],
       "rotY": -0.4,
-      "title": "Director’s Final Memorandum",
-      "author": "Horacio Belgrano — Director, Hotel Nahuel Huapi",
-      "dateLine": "15 July · 03:50 · Manager’s Study",
+      "title": "Director\u2019s Final Memorandum",
+      "author": "Horacio Belgrano \u2014 Director, Hotel Nahuel Huapi",
+      "dateLine": "15 July \u00b7 03:50 \u00b7 Manager\u2019s Study",
       "body": [
-        "I took the expedition’s money and stored their cracked cylinder in the warm wine cellar beneath the lobby hearth. Every soul in Hotel Nahuel Huapi is on my ledger.",
-        "I have left the Courtyard Master Key on my desk. My hands are trembling and the room feels unbearably warm even though the fire died an hour ago—I know what comes next.",
+        "I took the expedition\u2019s money and stored their cracked cylinder in the warm wine cellar beneath the lobby hearth. Every soul in Hotel Nahuel Huapi is on my ledger.",
+        "I have left the Courtyard Master Key on my desk. My hands are trembling and the room feels unbearably warm even though the fire died an hour ago\u2014I know what comes next.",
         "To whichever Gendarme reads this: take the key, unlock the Grand Reception doors, and tell Bariloche to seal the pass before sunrise."
       ],
-      "pickupComment": "Belgrano’s confession. I have the full picture now—time to get out and warn Bariloche."
+      "pickupComment": "Belgrano\u2019s confession. I have the full picture now\u2014time to get out and warn Bariloche."
     }
   ],
   "envInteractables": [
@@ -1339,7 +1339,7 @@
       "prompt": "Examine Reception Desk",
       "comments": [
         "A brass service bell, a cold thermos of mate, and the Hotel Nahuel Huapi guest register. Whoever worked the night shift left in a hurry.",
-        "The leather register stops abruptly at Room 204—ink smeared across the page as if the pen was knocked aside."
+        "The leather register stops abruptly at Room 204\u2014ink smeared across the page as if the pen was knocked aside."
       ]
     },
     {
@@ -1411,7 +1411,7 @@
       "radius": 2,
       "prompt": "Look Out into the Storm",
       "comments": [
-        "Blizzard snow lashes the porch of Hotel Nahuel Huapi. Zero visibility down towards Lake Nahuel Huapi—no patrol vehicle is reaching us tonight."
+        "Blizzard snow lashes the porch of Hotel Nahuel Huapi. Zero visibility down towards Lake Nahuel Huapi\u2014no patrol vehicle is reaching us tonight."
       ]
     },
     {
@@ -1468,7 +1468,7 @@
       "prompt": "Examine West Banquet Table",
       "comments": [
         "Fine china and crystal glasses abandoned mid-supper. Red wine has dried dark against the white linen.",
-        "Several chairs were kicked back violently—nobody waited for dessert."
+        "Several chairs were kicked back violently\u2014nobody waited for dessert."
       ]
     },
     {
@@ -1510,7 +1510,7 @@
       "radius": 1.9,
       "prompt": "Examine Dining Sideboard",
       "comments": [
-        "Rows of Mendoza Malbec bottles and a tarnished ice bucket. Nothing inside that can stop what’s roaming these halls."
+        "Rows of Mendoza Malbec bottles and a tarnished ice bucket. Nothing inside that can stop what\u2019s roaming these halls."
       ]
     },
     {
@@ -1522,9 +1522,9 @@
         -3.2
       ],
       "radius": 2,
-      "prompt": "Examine Founders’ Portrait",
+      "prompt": "Examine Founders\u2019 Portrait",
       "comments": [
-        "A stern portrait of Hotel Nahuel Huapi’s founders, dated 1938. The cedar panelling behind it groans with every gust of wind."
+        "A stern portrait of Hotel Nahuel Huapi\u2019s founders, dated 1938. The cedar panelling behind it groans with every gust of wind."
       ]
     },
     {
@@ -1552,7 +1552,7 @@
       "radius": 1.85,
       "prompt": "Examine Watch Chair",
       "comments": [
-        "Pulled right across the gallery corner—looks like the night guard tried to keep watch over the study door from here."
+        "Pulled right across the gallery corner\u2014looks like the night guard tried to keep watch over the study door from here."
       ]
     },
     {
@@ -1564,10 +1564,10 @@
         -22.2
       ],
       "radius": 2.15,
-      "prompt": "Examine Director’s Desk",
+      "prompt": "Examine Director\u2019s Desk",
       "comments": [
         "Financial ledgers, unpaid telegrams, and a smashed shortwave radio. No chance of raising Bariloche headquarters from here.",
-        "The radio’s handset cord was ripped straight out of the casing."
+        "The radio\u2019s handset cord was ripped straight out of the casing."
       ]
     },
     {

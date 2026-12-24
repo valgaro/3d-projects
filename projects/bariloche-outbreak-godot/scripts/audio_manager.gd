@@ -14,17 +14,24 @@ var sfx_pool: Array[AudioStreamPlayer] = []
 var sfx_cache: Dictionary = {}
 var is_muted := false
 var _bus_idx := -1
+var _lp_effect: AudioEffectLowPassFilter = null
 var _is_web := false
+var _radio_pos := Vector3(-1.48, 1.15, -3.64)
+var _cur_radio_gain := 0.0
+var _radio_time := 0.0
 
 
 func _ready() -> void:
 	_is_web = OS.has_feature("web")
+	var r_arr: Array = DataLoader.hotel.get("lobbyRadioPos", [-1.48, 1.15, -3.64])
+	if r_arr.size() >= 3:
+		_radio_pos = Vector3(float(r_arr[0]), float(r_arr[1]), float(r_arr[2]))
 	if not _is_web:
 		_setup_radio_bus()
 
 	music_player = AudioStreamPlayer.new()
 	music_player.bus = "AMRadio" if (not _is_web and _bus_idx >= 0) else "Master"
-	music_player.volume_db = -5.0
+	music_player.volume_db = -80.0
 	if ResourceLoader.exists(RADIO_TRACK_PATH):
 		var stream := load(RADIO_TRACK_PATH)
 		if stream is AudioStreamMP3:
@@ -64,6 +71,10 @@ func _setup_radio_bus() -> void:
 	bp.cutoff_hz = 1450.0
 	bp.resonance = 0.72
 	AudioServer.add_bus_effect(idx, bp)
+	_lp_effect = AudioEffectLowPassFilter.new()
+	_lp_effect.cutoff_hz = 3400.0
+	_lp_effect.resonance = 0.5
+	AudioServer.add_bus_effect(idx, _lp_effect)
 	var dist := AudioEffectDistortion.new()
 	dist.mode = AudioEffectDistortion.MODE_OVERDRIVE
 	dist.drive = 0.14
@@ -108,6 +119,52 @@ func start_or_restart_music() -> void:
 func stop_music() -> void:
 	if music_player != null:
 		music_player.stop()
+
+
+func update_radio_spatial(player_pos: Vector3, room: String, screen: String, delta: float) -> void:
+	## Spatializes the looping lobby radio song to match Three.js radioAudio.ts:
+	## full clarity near the Reception Desk radio, inverse-distance falloff across
+	## the lobby, faint muffled bleed right beside the lobby doors in the West/East
+	## corridors, and silent elsewhere. Works identically on Web and Desktop.
+	if music_player == null:
+		return
+	_radio_time += delta
+	var is_active := (screen == "playing" or screen == "title")
+	var in_lobby := (room == "lobby")
+	var adjacent_dist := INF
+	if room == "west_corridor":
+		adjacent_dist = Vector2(player_pos.x - (-15.12), player_pos.z - 0.2).length()
+	elif room == "east_gallery":
+		adjacent_dist = Vector2(player_pos.x - 15.12, player_pos.z - 0.2).length()
+	var adjacent_bleed := is_active and (not in_lobby) and adjacent_dist < 5.5
+
+	var target_gain := 0.0
+	var target_cutoff := 3400.0
+	if is_active and in_lobby:
+		var dx := _radio_pos.x - player_pos.x
+		var dz := _radio_pos.z - player_pos.z
+		var dist_sq := dx * dx + dz * dz
+		var atten := clampf(1.0 / (1.0 + dist_sq * 0.075), 0.09, 1.0)
+		var storm_drift := 0.93 + 0.07 * sin(_radio_time * 0.37) * cos(_radio_time * 0.19)
+		var base_gain := 0.42 if screen == "title" else 0.72
+		target_gain = base_gain * atten * storm_drift
+		target_cutoff = 3400.0
+	elif adjacent_bleed:
+		var bleed_factor := maxf(0.0, 1.0 - adjacent_dist / 5.5)
+		target_gain = 0.11 * bleed_factor * bleed_factor
+		target_cutoff = 640.0
+	else:
+		target_gain = 0.0
+		target_cutoff = 480.0
+
+	var lerp_rate := minf(1.0, delta * 6.5)
+	_cur_radio_gain = lerpf(_cur_radio_gain, target_gain, lerp_rate)
+	if _cur_radio_gain < 0.001:
+		music_player.volume_db = -80.0
+	else:
+		music_player.volume_db = clampf(linear_to_db(_cur_radio_gain), -80.0, 0.0)
+	if _lp_effect != null:
+		_lp_effect.cutoff_hz = lerpf(_lp_effect.cutoff_hz, target_cutoff, lerp_rate)
 
 
 func set_muted(muted: bool) -> void:

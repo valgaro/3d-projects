@@ -262,6 +262,9 @@ func _physics_process(delta: float) -> void:
 	if _fire_cooldown > 0.0:
 		_fire_cooldown -= delta
 
+	if audio != null and player != null:
+		audio.update_radio_spatial(player.global_position, current_room, screen, delta)
+
 	if screen != "playing":
 		if screen == "gameover":
 			player.update_tank_movement(delta, 0.0, 0.0, false, false, null)
@@ -433,7 +436,10 @@ func _interact() -> void:
 			current_room = target_room
 			var sp: Array = data.get("targetSpawn", [0, 0, 0])
 			player.global_position = Vector3(float(sp[0]), float(sp[1]), float(sp[2]))
-			player.rotation.y = float(data.get("targetYaw", 0.0))
+			# Three.js forward is +Z while Godot forward is -Z, so add PI to face into the room.
+			player.rotation.y = wrapf(float(data.get("targetYaw", 0.0)) + PI, -PI, PI)
+			player.quick_turn_active = false
+			player.velocity = Vector3.ZERO
 			cam_director.update_for_player(current_room, player.global_position)
 			save_checkpoint()
 		"diary":
