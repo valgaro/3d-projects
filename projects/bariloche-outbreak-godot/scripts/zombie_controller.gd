@@ -51,8 +51,35 @@ func setup(spawn_def: Dictionary) -> void:
 	model_root = scene.instantiate() as Node3D
 	if model_root != null:
 		add_child(model_root)
+		var target_h := 1.84 if variant == "staff" else 1.80
+		_normalize_zombie_height(model_root, target_h)
 		anim_player = _find_anim_player(model_root)
 		_play_anim("CharacterArmature|Idle", 0.0, true)
+
+
+func _normalize_zombie_height(root_node: Node3D, target_h: float) -> void:
+	var first := true
+	var bounds := AABB()
+	var stack: Array = [[root_node, Transform3D.IDENTITY]]
+	while not stack.is_empty():
+		var item: Array = stack.pop_back()
+		var cur: Node = item[0]
+		var xf: Transform3D = item[1]
+		if cur is Node3D and cur != root_node:
+			xf = xf * (cur as Node3D).transform
+		if cur is MeshInstance3D and (cur as MeshInstance3D).mesh != null:
+			var a: AABB = xf * (cur as MeshInstance3D).mesh.get_aabb()
+			if first:
+				bounds = a
+				first = false
+			else:
+				bounds = bounds.merge(a)
+		for ch in cur.get_children():
+			stack.append([ch, xf])
+	if not first and bounds.size.y > 0.1:
+		var s: float = target_h / bounds.size.y
+		root_node.scale = Vector3.ONE * s
+		root_node.position.y = -bounds.position.y * s
 
 
 func _find_anim_player(n: Node) -> AnimationPlayer:

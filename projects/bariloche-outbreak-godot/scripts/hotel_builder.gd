@@ -43,6 +43,7 @@ func build_all() -> void:
 	_build_pickups()
 	_build_diaries()
 	_build_room_decor()
+	_build_story_props()
 
 	# Free the template scene after cloning its sub-nodes
 	props_root.free()
@@ -474,6 +475,284 @@ func _add_frame(room_id: String, pos: Vector3, rot_y: float, sz: Vector2, tex_pa
 	mat.roughness = 0.56
 	mesh.material_override = mat
 	g.add_child(mesh)
+
+
+func _build_story_props() -> void:
+	var lobby: Node3D = room_groups.get("lobby", self)
+	var west: Node3D = room_groups.get("west_corridor", self)
+	var dining: Node3D = room_groups.get("dining_hall", self)
+	var east: Node3D = room_groups.get("east_gallery", self)
+
+	var leather := StandardMaterial3D.new()
+	leather.albedo_color = Color(0.27, 0.13, 0.10)
+	leather.roughness = 0.58
+	var dark_wood := StandardMaterial3D.new()
+	dark_wood.albedo_color = Color(0.18, 0.11, 0.07)
+	dark_wood.roughness = 0.70
+	var walnut := StandardMaterial3D.new()
+	walnut.albedo_color = Color(0.23, 0.13, 0.08)
+	walnut.roughness = 0.52
+	var brass := StandardMaterial3D.new()
+	brass.albedo_color = Color(0.77, 0.61, 0.34)
+	brass.metallic = 0.85
+	brass.roughness = 0.30
+	var enamel := StandardMaterial3D.new()
+	enamel.albedo_color = Color(0.09, 0.09, 0.11)
+	enamel.metallic = 0.72
+	enamel.roughness = 0.28
+	var bark := StandardMaterial3D.new()
+	bark.albedo_color = Color(0.25, 0.16, 0.10)
+	bark.roughness = 0.90
+	var pot_mat := StandardMaterial3D.new()
+	pot_mat.albedo_color = Color(0.37, 0.20, 0.13)
+	pot_mat.roughness = 0.72
+	var leaf_dark := StandardMaterial3D.new()
+	leaf_dark.albedo_color = Color(0.09, 0.22, 0.13)
+	leaf_dark.roughness = 0.78
+	var leaf_light := StandardMaterial3D.new()
+	leaf_light.albedo_color = Color(0.14, 0.30, 0.18)
+	leaf_light.roughness = 0.72
+
+	# 1. Woven Patagonian lobby rugs from floorZones
+	for z_var in DataLoader.hotel.get("floorZones", []):
+		var z: Dictionary = z_var
+		if str(z.get("room", "")) == "lobby" and str(z.get("surface", "")) == "carpet":
+			var c_arr: Array = z.get("center", [0, 0])
+			var s_arr: Array = z.get("size", [2, 2])
+			var rug := _add_visual_box(lobby, "LobbyRug", Vector3(float(c_arr[0]), 0.014, float(c_arr[1])), Vector3(float(s_arr[0]), 0.02, float(s_arr[1])), _carpet_mat)
+			rug.rotation.y = float(z.get("rotY", 0.0))
+
+	# 2. Two plush leather armchairs with colliders
+	for cfg in [
+		[Vector3(-4.2, 0, -4.4), 0.55],
+		[Vector3(-3.7, 0, 1.35), 2.35],
+	]:
+		var g := Node3D.new()
+		g.position = cfg[0]
+		g.rotation.y = float(cfg[1])
+		_add_visual_box(g, "Base", Vector3(0, 0.16, 0), Vector3(0.76, 0.28, 0.72), dark_wood)
+		_add_visual_box(g, "Seat", Vector3(0, 0.42, 0), Vector3(0.84, 0.24, 0.80), leather)
+		_add_visual_box(g, "Back", Vector3(0, 0.76, -0.32), Vector3(0.84, 0.64, 0.20), leather)
+		_add_visual_box(g, "ArmL", Vector3(-0.38, 0.56, 0), Vector3(0.16, 0.36, 0.80), leather)
+		_add_visual_box(g, "ArmR", Vector3(0.38, 0.56, 0), Vector3(0.16, 0.36, 0.80), leather)
+		lobby.add_child(g)
+		var sb := StaticBody3D.new()
+		sb.position = cfg[0] + Vector3(0, 0.5, 0)
+		var cs := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		box.size = Vector3(0.9, 1.0, 0.9)
+		cs.shape = box
+		sb.add_child(cs)
+		lobby.add_child(sb)
+
+	# 3. Overturned WoodenChair near the fireplace
+	if props_root != null:
+		var chair_tmpl := props_root.get_node_or_null("WoodenChair")
+		if chair_tmpl != null:
+			var tipped := chair_tmpl.duplicate() as Node3D
+			tipped.position = Vector3(-2.55, 0.26, -1.25)
+			tipped.rotation = Vector3(PI * 0.5 - 0.08, 0.65, 0.35)
+			lobby.add_child(tipped)
+
+	# 4. Firewood log rack beside hearth
+	var log_rack := Node3D.new()
+	log_rack.position = Vector3(-5.7, 0, -0.45)
+	for i in range(5):
+		var log_m := MeshInstance3D.new()
+		var cyl := CylinderMesh.new()
+		cyl.top_radius = 0.065
+		cyl.bottom_radius = 0.072
+		cyl.height = 0.58
+		log_m.mesh = cyl
+		log_m.material_override = bark
+		log_m.rotation.z = PI * 0.5
+		log_m.position = Vector3(0, 0.08 + float(i / 3) * 0.11, -0.14 + float(i % 3) * 0.13)
+		log_rack.add_child(log_m)
+	lobby.add_child(log_rack)
+
+	# 5. Overturned brass luggage trolley + collider + 2 suitcases
+	var trolley := Node3D.new()
+	trolley.position = Vector3(3.2, 0.34, 2.3)
+	trolley.rotation = Vector3(PI * 0.5 - 0.14, -0.52, 0.18)
+	_add_visual_box(trolley, "Deck", Vector3.ZERO, Vector3(1.12, 0.09, 0.64), dark_wood)
+	for bx in [-0.48, 0.48]:
+		var bar := MeshInstance3D.new()
+		var bc := CylinderMesh.new()
+		bc.top_radius = 0.025
+		bc.bottom_radius = 0.025
+		bc.height = 1.35
+		bar.mesh = bc
+		bar.material_override = brass
+		bar.position = Vector3(bx, 0.68, 0)
+		trolley.add_child(bar)
+	var t_bar := MeshInstance3D.new()
+	var tbc := CylinderMesh.new()
+	tbc.top_radius = 0.025
+	tbc.bottom_radius = 0.025
+	tbc.height = 1.0
+	t_bar.mesh = tbc
+	t_bar.material_override = brass
+	t_bar.rotation.z = PI * 0.5
+	t_bar.position = Vector3(0, 1.35, 0)
+	trolley.add_child(t_bar)
+	lobby.add_child(trolley)
+	var tsb := StaticBody3D.new()
+	tsb.position = Vector3(3.2, 0.42, 2.3)
+	var tcs := CollisionShape3D.new()
+	var tbox := BoxShape3D.new()
+	tbox.size = Vector3(1.36, 0.84, 1.04)
+	tcs.shape = tbox
+	tsb.add_child(tcs)
+	lobby.add_child(tsb)
+
+	var case1_mat := StandardMaterial3D.new()
+	case1_mat.albedo_color = Color(0.36, 0.21, 0.13)
+	case1_mat.roughness = 0.64
+	var case2_mat := StandardMaterial3D.new()
+	case2_mat.albedo_color = Color(0.17, 0.21, 0.25)
+	case2_mat.roughness = 0.68
+	var sc1 := _add_visual_box(lobby, "Suitcase1", Vector3(2.45, 0.10, 2.75), Vector3(0.56, 0.20, 0.40), case1_mat)
+	sc1.rotation.y = 0.48
+	var sc2 := _add_visual_box(lobby, "Suitcase2", Vector3(3.95, 0.09, 1.85), Vector3(0.48, 0.18, 0.34), case2_mat)
+	sc2.rotation.y = -0.75
+
+	# 6. Leaning vintage wooden skis near south porch window
+	var ski_mat := StandardMaterial3D.new()
+	ski_mat.albedo_color = Color(0.44, 0.22, 0.11)
+	ski_mat.roughness = 0.48
+	for s in range(2):
+		var ski := _add_visual_box(lobby, "Ski_%d" % s, Vector3(-4.85 + float(s) * 0.14, 0.80, 5.55), Vector3(0.09, 1.65, 0.025), ski_mat)
+		ski.rotation = Vector3(-0.18, 0.0, 0.06 - float(s) * 0.10)
+
+	# 7. Three potted alpine cypress plants
+	for pcfg in [
+		[Vector3(-3.0, 0.0, -5.2), false],
+		[Vector3(2.35, 0.0, -5.2), false],
+		[Vector3(5.75, 0.24, 4.15), true],
+	]:
+		var pg := Node3D.new()
+		pg.position = pcfg[0]
+		if bool(pcfg[1]):
+			pg.rotation = Vector3(0.15, 0.4, 1.32)
+		var pot := MeshInstance3D.new()
+		var pc := CylinderMesh.new()
+		pc.top_radius = 0.25
+		pc.bottom_radius = 0.17
+		pc.height = 0.44
+		pot.mesh = pc
+		pot.material_override = pot_mat
+		pot.position.y = 0.22
+		pg.add_child(pot)
+		for tier in range(3):
+			var crown := MeshInstance3D.new()
+			var cone := CylinderMesh.new()
+			cone.top_radius = 0.03
+			cone.bottom_radius = 0.30 - float(tier) * 0.06
+			cone.height = 0.38 - float(tier) * 0.04
+			crown.mesh = cone
+			crown.material_override = leaf_dark if tier % 2 == 0 else leaf_light
+			crown.position.y = 0.60 + float(tier) * 0.24
+			pg.add_child(crown)
+		lobby.add_child(pg)
+
+	# 8. Save-desk Typewriter (1.68, 1.15, -3.62)
+	var tw := Node3D.new()
+	tw.position = Vector3(1.68, 1.15, -3.62)
+	tw.rotation.y = -0.26
+	_add_visual_box(tw, "Body", Vector3(0, 0.055, 0), Vector3(0.36, 0.11, 0.30), enamel)
+	_add_visual_box(tw, "Hood", Vector3(0, 0.13, -0.06), Vector3(0.34, 0.09, 0.14), enamel)
+	var paper := _add_visual_box(tw, "Paper", Vector3(0, 0.26, -0.115), Vector3(0.22, 0.20, 0.006), _make_emissive(Color(0.91, 0.87, 0.77), 0.12))
+	paper.rotation.x = -0.28
+	lobby.add_child(tw)
+
+	# 9. Brass Kerosene Emergency Lantern (-0.52, 1.15, -3.52)
+	var lantern := Node3D.new()
+	lantern.position = Vector3(-0.52, 1.15, -3.52)
+	var lb := MeshInstance3D.new()
+	var lbc := CylinderMesh.new()
+	lbc.top_radius = 0.088
+	lbc.bottom_radius = 0.102
+	lbc.height = 0.08
+	lb.mesh = lbc
+	lb.material_override = brass
+	lb.position.y = 0.04
+	lantern.add_child(lb)
+	var lg := MeshInstance3D.new()
+	var lgc := CylinderMesh.new()
+	lgc.top_radius = 0.068
+	lgc.bottom_radius = 0.072
+	lgc.height = 0.17
+	lg.mesh = lgc
+	lg.material_override = _make_emissive(Color(1.0, 0.72, 0.32), 1.6)
+	lg.position.y = 0.16
+	lantern.add_child(lg)
+	var l_light := OmniLight3D.new()
+	l_light.position = Vector3(0, 0.22, 0)
+	l_light.light_color = Color(1.0, 0.68, 0.28)
+	l_light.light_energy = 1.1
+	l_light.omni_range = 3.8
+	lantern.add_child(l_light)
+	lobby.add_child(lantern)
+
+	# 10. Vintage 1950s AM Tabletop Radio at LOBBY_RADIO_POS (-1.48, 1.15, -3.64)
+	var r_arr: Array = DataLoader.hotel.get("lobbyRadioPos", [-1.48, 1.15, -3.64])
+	var radio := Node3D.new()
+	radio.position = Vector3(float(r_arr[0]), float(r_arr[1]), float(r_arr[2]))
+	radio.rotation.y = 0.28
+	_add_visual_box(radio, "Base", Vector3(0, 0.013, 0), Vector3(0.47, 0.026, 0.24), dark_wood)
+	_add_visual_box(radio, "Body", Vector3(0, 0.152, 0), Vector3(0.44, 0.255, 0.22), walnut)
+	_add_visual_box(radio, "Dial", Vector3(0.112, 0.194, 0.116), Vector3(0.148, 0.088, 0.012), _make_emissive(Color(1.0, 0.65, 0.22), 1.2))
+	lobby.add_child(radio)
+
+	# 11. Scattered loose papers on Lobby floor
+	var paper_mat := _make_emissive(Color(0.88, 0.84, 0.74), 0.08)
+	for pp in [
+		[Vector3(-1.4, 0.012, -1.6), 0.4],
+		[Vector3(1.1, 0.012, 0.8), -0.7],
+		[Vector3(-0.6, 0.012, 2.3), 1.1],
+		[Vector3(2.8, 0.012, -1.1), 0.2],
+	]:
+		var sh := _add_visual_box(lobby, "Paper", pp[0], Vector3(0.21, 0.008, 0.29), paper_mat)
+		sh.rotation.y = float(pp[1])
+
+	# 12. West Corridor porcelain shards beside side table (-20.5, -2.4)
+	var shard_mat := StandardMaterial3D.new()
+	shard_mat.albedo_color = Color(0.80, 0.84, 0.88)
+	shard_mat.roughness = 0.28
+	for sh in [
+		Vector3(-19.75, 0.02, -2.35),
+		Vector3(-19.55, 0.02, -2.12),
+		Vector3(-19.95, 0.02, -2.02),
+		Vector3(-19.62, 0.02, -2.55),
+	]:
+		_add_visual_box(west, "Shard", sh, Vector3(0.08, 0.03, 0.08), shard_mat)
+
+	# 13. East Gallery scarf on side table (22.0, 2.7) & barricade crate
+	var scarf_mat := StandardMaterial3D.new()
+	scarf_mat.albedo_color = Color(0.23, 0.30, 0.39)
+	scarf_mat.roughness = 0.88
+	var scarf := _add_visual_box(east, "Scarf", Vector3(21.65, 0.80, 2.68), Vector3(0.32, 0.035, 0.16), scarf_mat)
+	scarf.rotation.y = 0.35
+	var crate_mat := StandardMaterial3D.new()
+	crate_mat.albedo_color = Color(0.29, 0.20, 0.13)
+	crate_mat.roughness = 0.86
+	_add_visual_box(east, "BarricadeCrate", Vector3(28.1, 0.31, 0.8), Vector3(0.75, 0.62, 0.65), crate_mat)
+
+	# 14. Dining Hall china plates & wrought-iron candleholders on banquet table
+	var china_mat := StandardMaterial3D.new()
+	china_mat.albedo_color = Color(0.90, 0.88, 0.84)
+	china_mat.roughness = 0.32
+	for px in [-23.4, -22.2, -21.0]:
+		for pz in [-20.45, -19.55]:
+			var plate := MeshInstance3D.new()
+			var plc := CylinderMesh.new()
+			plc.top_radius = 0.14
+			plc.bottom_radius = 0.10
+			plc.height = 0.022
+			plate.mesh = plc
+			plate.material_override = china_mat
+			plate.position = Vector3(px, 0.88, pz)
+			dining.add_child(plate)
 
 
 func set_pickup_collected(pid: String, collected: bool) -> void:

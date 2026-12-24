@@ -64,6 +64,7 @@ func _ready() -> void:
 		model_root.name = "GendarmeModel"
 		model_root.rotation.y = PI
 		add_child(model_root)
+		_normalize_character_height(model_root, 1.85)
 		_style_as_gendarme(model_root)
 		_attach_player_animations(model_root)
 		_play_anim("Idle", 0.0, true)
@@ -86,6 +87,31 @@ func _ready() -> void:
 	add_child(muzzle_light)
 
 	_setup_cold_breath()
+
+
+func _normalize_character_height(root_node: Node3D, target_h: float) -> void:
+	var first := true
+	var bounds := AABB()
+	var stack: Array = [[root_node, Transform3D.IDENTITY]]
+	while not stack.is_empty():
+		var item: Array = stack.pop_back()
+		var cur: Node = item[0]
+		var xf: Transform3D = item[1]
+		if cur is Node3D and cur != root_node:
+			xf = xf * (cur as Node3D).transform
+		if cur is MeshInstance3D and (cur as MeshInstance3D).mesh != null:
+			var a: AABB = xf * (cur as MeshInstance3D).mesh.get_aabb()
+			if first:
+				bounds = a
+				first = false
+			else:
+				bounds = bounds.merge(a)
+		for ch in cur.get_children():
+			stack.append([ch, xf])
+	if not first and bounds.size.y > 0.1:
+		var s: float = target_h / bounds.size.y
+		root_node.scale = Vector3.ONE * s
+		root_node.position.y = -bounds.position.y * s
 
 
 func _style_as_gendarme(root_node: Node) -> void:
